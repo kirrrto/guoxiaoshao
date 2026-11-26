@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { runtime } from './helpers/miniprogram-runtime.mjs';
+import { createFixture, fakeFetch, operatorContext, userKeyOf } from './helpers/fixture.mjs';
+import { products, stores, ok, BASE } from './helpers/query-alternatives-fixture.mjs';
 const require = createRequire(import.meta.url);
 const { originForPreview, createPreviewTransport } = require('../miniprogram/utils/preview-server');
 const settings = require('../miniprogram/config/preview-server');
@@ -108,4 +110,46 @@ test('falls back cleanly to wx.cloud bridge if request domain is not yet configu
   assert.equal(r1.result.data.via, 'cloud');
   assert.equal(r2.result.data.action, 'follow.list');
   assert.equal(cloudCalls, 2);
+});
+
+test('query page formats unknown store reasons as strings without rendering [object Object]', async () => {
+  const f = createFixture({
+    products,
+    stores,
+    fetchImpl: fakeFetch({
+      R577: { status: 541, body: 'blocked' },
+      R578: { error: 'fetch failed' },
+    }),
+  });
+  ok(await f.call('user.bootstrap'));
+  ok(await f.call('admin.grantMembership', { userKey: userKeyOf(), days: 1, grantId: 'ui-reason-member' }, operatorContext()));
+  const rt = runtime(async (action, payload) => {
+    const reply = await f.call(action, payload);
+    if (!reply.ok) throw Object.assign(Error(reply.error.message), { code: reply.error.code });
+    return reply.data;
+  });
+  const page = rt.instance('pages/query/index.js');
+  await page.onLoad();
+  const catalog = await rt.load('utils/store.js').getCatalog();
+  const boot = await rt.load('utils/store.js').getBootstrap();
+  page.applyCatalog(catalog);
+  page.applyBoot(boot);
+  const storeList = [catalog.storeByNumber.R577, catalog.storeByNumber.R578];
+  page.selection = {
+    partNumber: BASE,
+    product: catalog.productByPart[BASE],
+    storeNumbers: ['R577', 'R578'],
+    stores: storeList,
+  };
+  await page.performQuery(page.selection);
+  const rows = page.data.result.results;
+  assert.equal(rows.length, 2);
+  for (const row of rows) {
+    assert.equal(typeof row.reason, 'string');
+    assert.doesNotMatch(String(row.reason), /\[object Object\]/);
+  }
+  const byStore = Object.fromEntries(rows.map(r => [r.storeNumber, r]));
+  assert.equal(byStore.R577.reason, '');
+  assert.equal(byStore.R578.reason, '查询超时');
+  page.onUnload();
 });

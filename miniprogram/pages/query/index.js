@@ -80,6 +80,16 @@ function selectionNeedsReview(selection, valid) {
   return Boolean(selection && (selection.partNumber || selection.storeNumbers && selection.storeNumbers.length) && !valid);
 }
 
+function presentItemReason(reason) {
+  const code = typeof reason === 'string' ? reason.trim()
+    : reason && typeof reason === 'object' && typeof reason.code === 'string' ? reason.code.trim() : '';
+  if (!code) return '';
+  const mapped = fmt.reasonText(code);
+  if (mapped && mapped !== code) return mapped;
+  if (code === 'transport_error') return '查询超时';
+  return '';
+}
+
 function presentResults(response, catalog) {
   const now = Date.now();
   return (response.results || []).map(r => {
@@ -87,6 +97,7 @@ function presentResults(response, catalog) {
     const observation = fmt.stockObservation(r, now);
     return {
       ...r,
+      reason: presentItemReason(r.reason),
       storeName: storeLabel(r.storeNumber, r.storeName || (store && store.name)),
       city: store ? store.city : '',
       ...observation,
