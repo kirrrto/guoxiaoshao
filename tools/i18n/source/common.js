@@ -1,4 +1,8 @@
 module.exports = {
+  '服务架构全面升级': 'Service architecture upgrade',
+  '版本记录 · 2026-11-27': 'Version record · 2026-11-27',
+  '升级独立高速服务架构，门店库存查询、多站点切换与提醒响应更快更稳。': 'Upgraded to dedicated high-speed infrastructure for faster, more reliable store checks, region switching and alerts.',
+  '会员权益、查询与提醒次数、关注配置及到期事项均完整保留。': 'Your pass benefits, search and alert credits, saved watches and due-date items remain intact.',
   '到期事项一览': 'Upcoming deadlines',
   '「小哨」并排显示到期日和事项名称，名称下方显示计划提醒时间。': 'In Watches, see the due date beside each item and its scheduled reminder underneath.',
   '需要授权或发送失败的事项会标出状态，点「管理」可查看详情。': 'Items show when permission is needed or a reminder failed. Open Manage for details.',

@@ -257,6 +257,24 @@ App({
    * app (console testing), the plain wx.cloud.init path is used instead.
    */
   async initCloud(generation) {
+    const previewSettings = require('./config/preview-server');
+    if (previewSettings.enabled || previewSettings.developerTunnel) {
+      const { originForPreview, createPreviewTransport } = require('./utils/preview-server');
+      const origin = originForPreview(previewSettings, wx);
+      if (origin) {
+        if (generation !== this.cloudInitGeneration) return this.globalData.cloud;
+        this.globalData.cloudError = null;
+        this.globalData.cloud = createPreviewTransport(wx, origin, Date.now, {
+          apiFunction: cloudConfig.apiFunction,
+          fallbackCloud: () => this.initWxCloud(generation),
+        });
+        return this.globalData.cloud;
+      }
+    }
+    return this.initWxCloud(generation);
+  },
+
+  async initWxCloud(generation) {
     if (!wx.cloud) {
       this.globalData.cloudError = '请使用 2.23.0 或以上的基础库';
       throw new Error(this.globalData.cloudError);

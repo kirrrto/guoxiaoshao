@@ -40,7 +40,13 @@ function callWithDeadline(cloud, action, payload, clientTraceId) {
     },
       RETRYABLE_READS.has(action) ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS);
     let request;
-    try { request = cloud.callFunction({ name: cloudConfig.apiFunction, data: { action, payload, clientTraceId } }); }
+    try {
+      const data = { action, payload, clientTraceId };
+      const safeRead = RETRYABLE_READS.has(action);
+      request = typeof cloud.callPreviewAction === 'function'
+        ? cloud.callPreviewAction(data, safeRead ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS, safeRead)
+        : cloud.callFunction({ name: cloudConfig.apiFunction, data });
+    }
     catch (error) { clearTimeout(timer); reject(error); return; }
     Promise.resolve(request)
       .then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
@@ -80,7 +86,7 @@ async function callOnce(action, payload, attempt, retry) {
   let cloud;
   try {
     cloud = await (app.ensureCloud ? app.ensureCloud() : app.cloudReady);
-    if (!cloud || typeof cloud.callFunction !== 'function') throw Error('云服务连接尚未就绪，请重试');
+    if (!cloud || (typeof cloud.callFunction !== 'function' && typeof cloud.callPreviewAction !== 'function')) throw Error('云服务连接尚未就绪，请重试');
   } catch (error) {
     const reason = app.globalData.cloudError || errorMessage(error);
     throw transportError('cloud_init_failed', /超时|timeout|timed\s*out|network|request:fail/i.test(reason) ? '网络不太稳定，暂时连不上服务，请检查网络后重试' : `云环境初始化失败：${reason}`,

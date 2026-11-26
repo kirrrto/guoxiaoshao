@@ -8,6 +8,15 @@
 // Keep technical details and complete acceptance records in release documents.
 const RELEASE_NOTES = [
   {
+    version: '3.9.5',
+    title: '服务架构全面升级',
+    dateText: '版本记录 · 2026-11-27',
+    highlights: [
+      '升级独立高速服务架构，门店库存查询、多站点切换与提醒响应更快更稳。',
+      '会员权益、查询与提醒次数、关注配置及到期事项均完整保留。',
+    ],
+  },
+  {
     version: '3.9.4',
     title: '到期事项一览',
     dateText: '版本记录 · 2026-11-25',
