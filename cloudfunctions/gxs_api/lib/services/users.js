@@ -185,8 +185,8 @@ async function bootstrap(ctx) {
     Array.isArray(user.followIndex) ? user.followIndex : ctx.repo.listFollows(user._id),
     touchUser(ctx, user),
   ]);
-  const { catalogMeta, collectorStatus } = metadata;
-  const monitoring = monitoringSnapshot(ctx.config, collectorStatus, ctx.now);
+  const { catalogMeta, collectorStatus, upstreamBreaker } = metadata;
+  const monitoring = monitoringSnapshot(ctx.config, collectorStatus, ctx.now, { upstreamBreaker: upstreamBreaker || null });
   const membership = membershipSnapshot(user, ctx.now, ctx.config);
   return {
     collector: monitoring.collector,

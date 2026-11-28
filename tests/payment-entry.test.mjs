@@ -442,6 +442,8 @@ test('reconcile selection excludes nonpayment grants and terminal orders, includ
   const f = await harness(), nowIso = f.state.now.toISOString();
   for (const [id, patch] of [
     ['partial', { status: 'partially_refunded' }], ['paid', { status: 'paid' }],
+    ['stale-created', { status: 'created', createdAt: '2026-01-01T00:00:00.000Z', providerAcknowledgedAt: null }],
+    ['old-paid', { status: 'paid', createdAt: '2026-01-01T00:00:00.000Z', providerAcknowledgedAt: null }],
     ['refund', { status: 'refunded' }], ['cancel', { status: 'cancelled' }],
     ['redeem', { provider: undefined, source: 'redemption_code', status: 'fulfilled' }],
     ['old-ack', { status: 'fulfilled', providerAcknowledgedAt: nowIso, fulfilledAt: '2026-01-01T00:00:00.000Z' }],
@@ -449,7 +451,7 @@ test('reconcile selection excludes nonpayment grants and terminal orders, includ
     ['recent', { status: 'fulfilled', providerAcknowledgedAt: nowIso, fulfilledAt: nowIso, lastReconciledAt: nowIso }],
   ]) await f.repo.saveOrder({ ...f.order, _id: id, outTradeNo: `G-${id}`, ...patch });
   const rows = await f.repo.listReconcileOrders({ limit: 25, nowIso });
-  assert.deepEqual(rows.map(row => row._id), [OUT, 'old-unacked', 'paid', 'partial', 'recent']);
+  assert.deepEqual(rows.map(row => row._id), [OUT, 'old-paid', 'old-unacked', 'paid', 'partial', 'recent']);
   assert.equal((await f.repo.listReconcileOrders({ limit: 2, nowIso })).length, 2);
 });
 

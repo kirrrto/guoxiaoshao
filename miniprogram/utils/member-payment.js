@@ -152,7 +152,7 @@ function fulfilledOrderMessage(order, membership, paidMessage) {
   return order.status === 'partially_refunded' ? '订单已部分退款，会员有效期已按服务端结果更新。' : paidMessage;
 }
 
-function createPaymentController({ wx: wxApi, call, onUpdate, onResolved, onDiagnostic = () => {}, onPriceChanged = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, makeId = () => `pay-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}` }) {
+function createPaymentController({ wx: wxApi, call, prepareSession = null, onUpdate, onResolved, onDiagnostic = () => {}, onPriceChanged = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, makeId = () => `pay-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}` }) {
   let account = '', pendingId = '', pendingPlanId = '', generation = 0, pollGeneration = 0, disposed = false, visible = false;
   let pendingPriceFen = null;
   let busy = false, checking = false, timer = null, product = {}, state = { ...INITIAL };
@@ -282,6 +282,13 @@ function createPaymentController({ wx: wxApi, call, onUpdate, onResolved, onDiag
       }
       if (!current(version)) return;
       const orderId = pendingId;
+      // Lock the gateway Bearer session BEFORE wxApi.login() so the subsequent
+      // member.createOrder request never triggers a second wx.login() that overwrites session_key.
+      if (typeof prepareSession === 'function') {
+        try { await prepareSession(); }
+        catch (_) { throw { code: 'payment_login_failed' }; }
+        if (!current(version)) return;
+      }
       const login = await new Promise((resolve, reject) => {
         if (typeof wxApi.login !== 'function') { reject({ code: 'payment_login_failed' }); return; }
         wxApi.login({ timeout: 10000, success: value => value && value.code ? resolve(value.code) : reject({ code: 'payment_login_failed' }), fail: () => reject({ code: 'payment_login_failed' }) });

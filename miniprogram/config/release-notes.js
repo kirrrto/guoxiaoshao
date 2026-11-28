@@ -8,6 +8,15 @@
 // Keep technical details and complete acceptance records in release documents.
 const RELEASE_NOTES = [
   {
+    version: '3.9.6',
+    title: '启动提速与提示精简',
+    dateText: '版本记录 · 2026-11-28',
+    highlights: [
+      '提升打开速度并延长登录状态保持，切回与再次进入更顺畅。',
+      '精简查询结果与状态提示，门店取货状态与观测时间更清爽直观。',
+    ],
+  },
+  {
     version: '3.9.5',
     title: '服务架构全面升级',
     dateText: '版本记录 · 2026-11-27',

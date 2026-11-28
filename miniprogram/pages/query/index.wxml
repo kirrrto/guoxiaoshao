@@ -94,7 +94,7 @@
       <view wx:elif="{{resultTargetDifferent}}" class="result-target-note result-target-different">{{i18n.t(ui,'上次查询结果 · 与当前选择不同')}}</view>
       <view class="result-receipt">
         <view class="result-receipt-line">
-          <text class="result-receipt-title">{{i18n.t(ui,(resultIsCache ? '上次保存的结果' : (queryFailureMessage || resultTargetDifferent ? '上次查询结果' : (result.allShared ? '近期核实结果' : '本次查询结果'))))}}</text>
+          <text class="result-receipt-title">{{i18n.t(ui,(resultIsCache ? '上次保存的结果' : (queryFailureMessage || resultTargetDifferent ? '上次查询结果' : '本次查询结果')))}}</text>
           <text wx:if="{{!liveResultRestricted && result.product.targetType !== 'apple_cto' && result.product.partNumber}}" class="result-product-part">{{i18n.t(ui,'货号')}} <text class="mono">{{i18n.t(ui,(result.product.partNumber))}}</text></text>
         </view>
         <view wx:if="{{!liveResultRestricted}}" class="result-product-time">{{i18n.m(ui,'查询时间 {0}',[(result.queriedText)])}}</view>

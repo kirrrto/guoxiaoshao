@@ -1,4 +1,8 @@
 module.exports = {
+  '启动提速与提示精简': 'Faster startup and cleaner status notes',
+  '版本记录 · 2026-11-28': 'Version record · 2026-11-28',
+  '提升打开速度并延长登录状态保持，切回与再次进入更顺畅。': 'Faster opening and longer sign-in retention for smoother re-entry.',
+  '精简查询结果与状态提示，门店取货状态与观测时间更清爽直观。': 'Cleaner search results and status banners so store availability and check times stand out.',
   '服务架构全面升级': 'Service architecture upgrade',
   '版本记录 · 2026-11-27': 'Version record · 2026-11-27',
   '升级独立高速服务架构，门店库存查询、多站点切换与提醒响应更快更稳。': 'Upgraded to dedicated high-speed infrastructure for faster, more reliable store checks, region switching and alerts.',

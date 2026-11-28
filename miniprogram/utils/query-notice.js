@@ -187,7 +187,11 @@ function resolveQueryNotice({ announcement, notices, now = Date.now(), consent =
   if (state === 'no_lease' || state === 'stopped') {
     return { tone: 'warn', text: '后台监测已中断，已关注配置的库存观测可能延迟。', source: 'collector', action: 'refresh' };
   }
-  if (['throttled', 'error', 'failed'].includes(state)) {
+  const queryUpstreamState = collector && collector.queryUpstreamState;
+  const queryFault = queryUpstreamState === 'throttled'
+    || ['error', 'failed'].includes(state)
+    || (state === 'throttled' && queryUpstreamState !== 'healthy');
+  if (queryFault) {
     return {
       tone: 'warn',
       text: '取货接口状态异常，查询结果可能不完整或失败。以实际查询返回和苹果官网为准。',

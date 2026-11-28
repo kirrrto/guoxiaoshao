@@ -3,7 +3,7 @@ const { isValidTemplateId } = require('./config');
 const { observationHealth } = require('./engine/observation-health');
 
 /** Publish configuration and observed worker health separately. No secrets leave the server. */
-function monitoringSnapshot(config, status, now) {
+function monitoringSnapshot(config, status, now, options = undefined) {
   const age = status ? now.getTime() - Date.parse(status.updatedAt) : Infinity;
   const baseTtl = Math.max(5, Number(config.collector.statusStaleAfterSeconds) || 30) * 1000;
   const mode = status && status.mode === 'scheduled' ? 'scheduled' : 'resident';
@@ -17,10 +17,14 @@ function monitoringSnapshot(config, status, now) {
     ? observationHealth({ targets: status.scheduler.targets, intervalMs: status.intervalMs, mode, nowMs: now.getTime(), timeoutMs: config.query.upstreamTimeoutMs })
     : status && status.observationHealth || null;
   const observationStale = Boolean(observed && observed.staleGroups > 0);
+  const hasUpstreamBreaker = Boolean(options && Object.prototype.hasOwnProperty.call(options, 'upstreamBreaker'));
+  const queryUpstreamThrottled = Boolean(hasUpstreamBreaker && options.upstreamBreaker
+    && Number.isFinite(options.upstreamBreaker.until) && options.upstreamBreaker.until > now.getTime());
   const collector = {
     enabled: Boolean(config.collector.enabled), state, stale, mode,
     observationHealth: observed, observationStale,
     breaker: status && status.breaker || null,
+    ...(hasUpstreamBreaker ? { queryUpstreamState: queryUpstreamThrottled ? 'throttled' : 'healthy' } : {}),
     intervalMs: status && status.intervalMs || null,
     groupCount: status && Number.isInteger(status.groupCount) ? status.groupCount : null,
     lastBatchAt: status && status.stats && status.stats.lastBatchAt || null,

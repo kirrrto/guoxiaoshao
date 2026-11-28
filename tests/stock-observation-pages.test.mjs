@@ -148,3 +148,37 @@ test('history return-to-page re-evaluates an old snapshot even when account refr
   assert.equal(item.statusLabel, '待更新'); assert.match(item.lastKnownText, /可取货/);
   assert.equal(item.observedAt, at(0)); assert.equal(rt.calls.filter(c => c.action === 'history.list').length, 1, 'showing an old page must not run a charged history query');
 });
+test('query snapshot uses verified server clock, preserves real status and reason, and rejects truly future observations', async t => {
+  let localNow = baseTime - 5000;
+  t.mock.method(Date, 'now', () => localNow);
+  const rt = runtime(async action => {
+    assert.equal(action, 'user.bootstrap');
+    return { ...verifiedAccount(), serverTime: at(0) };
+  });
+  const boot = await rt.load('utils/store.js').getBootstrap();
+  const page = rt.instance('pages/query/index.js'); page.applyBoot(boot);
+  page.catalog = { storeByNumber: {} };
+  page.querySnapshot = { results: [
+    observation({ status: 'available', observedAt: at(-10) }),
+    observation({ storeNumber: 'R002', status: 'unknown', reason: { code: 'upstream_paused', message: 'pause' }, observedAt: at(-1000) }),
+    observation({ storeNumber: 'R003', status: 'available', observedAt: at(30000) })
+  ] };
+  page.data.result = { results: [] };
+  page.visible = true;
+  page.refreshQuerySnapshot({ refreshActions: false });
+  const [ok, unknown, future] = page.data.result.results;
+  assert.equal(ok.observationState, 'fresh');
+  assert.equal(ok.pickupReady, true);
+  assert.equal(unknown.observationState, 'unknown');
+  assert.equal(unknown.reason, 'upstream_paused');
+  assert.equal(future.observationState, 'unknown');
+  assert.equal(future.timeUncertain, true);
+  assert.equal(page.querySnapshot.results[1].reason.code, 'upstream_paused');
+  localNow += 121000;
+  assert.equal(rt.load('utils/store.js').bootstrapNow(boot), baseTime + 121000);
+  page.refreshQuerySnapshot({ refreshActions: false });
+  assert.equal(rt.load('utils/store.js').bootstrapNow(page.verifiedAccount()), baseTime + 121000);
+  assert.equal(rt.load('utils/format.js').stockObservation(page.querySnapshot.results[0],baseTime+121000).observationState,'stale');
+  assert.equal(page.data.result.results.find(row => row.storeNumber === 'R001').observationState, 'stale');
+  assert.equal(rt.calls.some(call => call.action === 'query.pickup'), false);
+});

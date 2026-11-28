@@ -1,10 +1,10 @@
 'use strict';
-const { PaymentProtocolError, fail } = require('./errors');
+const { PaymentProtocolError, fail, attachPaymentMeta } = require('./errors');
 
 const MAX_RESPONSE_BYTES = 262144;
 
 async function readJson(response, allowEmpty = false) {
-  if (!response || !response.ok) fail('payment_http_error');
+  if (!response || !response.ok) fail('payment_http_error', null, { httpStatus: response && Number.isInteger(response.status) ? response.status : null });
   const declared = Number(response.headers && response.headers.get && response.headers.get('content-length'));
   if (declared > MAX_RESPONSE_BYTES) fail('payment_response_too_large');
   let raw;
@@ -79,6 +79,8 @@ function createAccessTokenProvider({ appid, appSecret, fetchImpl, clock, timeout
         token = result.access_token;
         expiresAt = clock().getTime() + Math.max(0, result.expires_in - 120) * 1000;
         return token;
+      }).catch(error => {
+        throw attachPaymentMeta(error, { operation: 'stable_token' });
       }).finally(() => { pending = null; });
       return pending;
     },

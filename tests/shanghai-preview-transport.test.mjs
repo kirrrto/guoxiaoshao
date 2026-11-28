@@ -36,14 +36,23 @@ test('release HTTPS config serves develop, trial and release for consumerAppid o
   assert.throws(()=>originForPreview({enabled:true,origin:'http://flowermean.com'},wx('develop')));
 });
 
-test('independent concurrent business calls share one login and preserve action envelopes and traces', async () => {
+test('public actions bypass login without Authorization while concurrent authenticated calls share one login', async () => {
   const b=bridge();const adapter=createPreviewTransport(b.wx,origin);
-  const a={action:'catalog.get',payload:{x:1},clientTraceId:'aaaaaaaa'}, d={action:'follow.list',payload:{},clientTraceId:'bbbbbbbb'};
+  const pub={action:'catalog.get',payload:{x:1},clientTraceId:'cccccccc'};
+  const pubRes=await adapter.callPreviewAction(pub,12000,true);
+  assert.ok(pubRes.result.ok); assert.equal(b.count(),0);
+  assert.equal(b.calls[0].url,origin+'/api/guoxiaoshao/action');
+  assert.equal(b.calls[0].header.Authorization,undefined);
+  assert.equal(b.calls[0].header['X-Gxs-Client-Transport'],'direct-v2');
+  const a={action:'follow.list',payload:{x:1},clientTraceId:'aaaaaaaa'}, d={action:'deadline.list',payload:{},clientTraceId:'bbbbbbbb'};
   const results=await Promise.all([adapter.callPreviewAction(a,12000,true),adapter.callPreviewAction(d,12000,true)]);
   assert.ok(results.every(r=>r.result.ok)); assert.equal(b.count(),1);
-  assert.deepEqual(b.calls.map(x=>x.url),[origin+'/api/guoxiaoshao/login',origin+'/api/guoxiaoshao/action',origin+'/api/guoxiaoshao/action']);
-  assert.equal(b.calls[0].header.Authorization,undefined); assert.deepEqual(b.calls[0].data,{code:'synthetic-code-1'});
-  assert.deepEqual(b.calls.slice(1).map(x=>x.data),[a,d]);assert.equal(b.calls[1].header.Authorization,b.calls[2].header.Authorization);
+  assert.deepEqual(b.calls.slice(1).map(x=>x.url),[origin+'/api/guoxiaoshao/login',origin+'/api/guoxiaoshao/action',origin+'/api/guoxiaoshao/action']);
+  assert.equal(b.calls[1].header.Authorization,undefined); assert.deepEqual(b.calls[1].data,{code:'synthetic-code-1'});
+  assert.deepEqual(b.calls.slice(2).map(x=>x.data),[a,d]);
+  assert.equal(b.calls[2].header.Authorization,b.calls[3].header.Authorization);
+  assert.equal(b.calls[2].header['X-Gxs-Client-Transport'],'direct-v2');
+  assert.equal(b.calls[3].header['X-Gxs-Client-Transport'],'direct-v2');
 });
 
 test('expiring access tokens are exchanged once before sending the next action', async () => {
@@ -89,27 +98,75 @@ test('normal api.call routes through app.ensureCloud and keeps the original read
   assert.match(actions[0].data.clientTraceId,/^[a-z0-9]{16}$/);
 });
 
-test('falls back cleanly to wx.cloud bridge if request domain is not yet configured', async () => {
+test('rejects immediately with request_domain_not_configured without falling back to wx.cloud bridge', async () => {
+  const storage = new Map();
   let cloudCalls = 0;
-  const wx = {
-    login(o) { queueMicrotask(() => o.success({ code: 'c1' })); },
-    request(o) { queueMicrotask(() => o.fail({ errMsg: 'request:fail url not in domain list' })); return { abort() {} }; },
+  const rt = runtime(undefined, { realApi: true });
+  rt.wx.getAccountInfoSync = () => ({ miniProgram: { appId: consumerAppid, envVersion: 'release' } });
+  rt.wx.getStorageSync = key => storage.get(key);
+  rt.wx.setStorageSync = (key, val) => storage.set(key, val);
+  rt.wx.removeStorageSync = key => storage.delete(key);
+  rt.wx.login = o => { queueMicrotask(() => o.success({ code: 'c1' })); };
+  rt.wx.request = o => { queueMicrotask(() => o.fail({ errMsg: 'request:fail url not in domain list' })); return { abort() {} }; };
+  rt.wx.cloud = { callFunction: async () => { cloudCalls++; return { result: { ok: true } }; } };
+  const adapter = createPreviewTransport(rt.wx, origin);
+  await assert.rejects(
+    adapter.callPreviewAction({ action: 'catalog.get', payload: {} }, 12000, true),
+    err => err && err.code === 'request_domain_not_configured',
+  );
+  rt.load('app.js');
+  const api = rt.load('utils/api.js');
+  await assert.rejects(
+    api.call('follow.list'),
+    err => err && err.code === 'request_domain_not_configured' && /flowermean\.com/.test(err.message),
+  );
+  assert.equal(cloudCalls, 0);
+});
+
+test('persists direct-v2 Bearer session in storage across transport instances and clears on 401 or resetSession', async () => {
+  const storage = new Map();
+  let logins = 0;
+  let force401 = false;
+  let clockMs = Date.now();
+  const rt = runtime(undefined, { realApi: true });
+  rt.wx.getAccountInfoSync = () => ({ miniProgram: { appId: consumerAppid, envVersion: 'release' } });
+  rt.wx.getStorageSync = key => storage.get(key);
+  rt.wx.setStorageSync = (key, val) => storage.set(key, val);
+  rt.wx.removeStorageSync = key => storage.delete(key);
+  rt.wx.login = o => { logins++; queueMicrotask(() => o.success({ code: `code-${logins}` })); };
+  rt.wx.request = o => {
+    if (o.url.endsWith('/login')) {
+      const token = `tok-${logins}`;
+      queueMicrotask(() => o.success({ statusCode: 200, data: { ok: true, accessToken: token, tokenType: 'Bearer', expiresIn: 900 } }));
+    } else if (force401) {
+      force401 = false;
+      queueMicrotask(() => o.success({ statusCode: 401, data: { ok: false, error: { code: 'unauthorized' } } }));
+    } else {
+      queueMicrotask(() => o.success({ statusCode: 200, data: { ok: true, data: { auth: o.header.Authorization, transport: o.header['X-Gxs-Client-Transport'] } } }));
+    }
+    return { abort() {} };
   };
-  const adapter = createPreviewTransport(wx, origin, Date.now, {
-    apiFunction: 'gxs_api',
-    fallbackCloud: async () => ({
-      async callFunction({ name, data }) {
-        cloudCalls++;
-        assert.equal(name, 'gxs_api');
-        return { result: { ok: true, data: { via: 'cloud', action: data.action } } };
-      },
-    }),
-  });
-  const r1 = await adapter.callPreviewAction({ action: 'catalog.get', payload: {} }, 12000, true);
-  const r2 = await adapter.callPreviewAction({ action: 'follow.list', payload: {} }, 12000, true);
-  assert.equal(r1.result.data.via, 'cloud');
-  assert.equal(r2.result.data.action, 'follow.list');
-  assert.equal(cloudCalls, 2);
+  const first = createPreviewTransport(rt.wx, origin, () => clockMs);
+  const res1 = await first.callPreviewAction({ action: 'follow.list', payload: {} }, 12000, true);
+  assert.equal(logins, 1);
+  assert.equal(res1.result.data.auth, 'Bearer tok-1');
+  assert.equal(res1.result.data.transport, 'direct-v2');
+  const second = createPreviewTransport(rt.wx, origin, () => clockMs);
+  const res2 = await second.callPreviewAction({ action: 'follow.list', payload: {} }, 12000, true);
+  assert.equal(logins, 1, 'second transport reuses stored Bearer token without extra wx.login');
+  assert.equal(res2.result.data.auth, 'Bearer tok-1');
+  force401 = true;
+  const res3 = await second.callPreviewAction({ action: 'follow.list', payload: {} }, 12000, true);
+  assert.equal(logins, 2, '401 invalidates stored session and refreshes once');
+  assert.equal(res3.result.data.auth, 'Bearer tok-2');
+  rt.load('app.js');
+  const api = rt.load('utils/api.js');
+  const store = rt.load('utils/store.js');
+  await api.call('follow.list');
+  assert.equal(logins, 2, 'new app instance reuses stored session without extra login');
+  assert.ok([...storage.keys()].some(k => k.includes(origin)));
+  store.resetSession();
+  assert.equal([...storage.keys()].filter(k => k.includes(origin)).length, 0);
 });
 
 test('query page formats unknown store reasons as strings without rendering [object Object]', async () => {
@@ -149,7 +206,7 @@ test('query page formats unknown store reasons as strings without rendering [obj
     assert.doesNotMatch(String(row.reason), /\[object Object\]/);
   }
   const byStore = Object.fromEntries(rows.map(r => [r.storeNumber, r]));
-  assert.equal(byStore.R577.reason, '');
-  assert.equal(byStore.R578.reason, '查询超时');
+  assert.equal(byStore.R577.reason, 'http_error');
+  assert.equal(byStore.R578.reason, 'transport_error');
   page.onUnload();
 });

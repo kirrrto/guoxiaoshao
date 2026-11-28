@@ -159,9 +159,13 @@ function createCloudbaseRepo(db, { sleep = ms => new Promise(resolve => setTimeo
       return readOne(col(COLLECTIONS.config).where({ _id: 'catalog' }));
     },
     async getBootstrapMetadata() {
-      const result = await col(COLLECTIONS.config).where({ _id: _.in(['catalog', 'collector_status']) }).limit(2).get();
+      const result = await col(COLLECTIONS.config).where({ _id: _.in(['catalog', 'collector_status', 'upstream_breaker']) }).limit(3).get();
       const rows = result.data || [];
-      return { catalogMeta: rows.find(row => row._id === 'catalog') || null, collectorStatus: rows.find(row => row._id === 'collector_status') || null };
+      return {
+        catalogMeta: rows.find(row => row._id === 'catalog') || null,
+        collectorStatus: rows.find(row => row._id === 'collector_status') || null,
+        upstreamBreaker: rows.find(row => row._id === 'upstream_breaker') || null,
+      };
     },
     async listStores() {
       return readAll(col(COLLECTIONS.catalogStores).orderBy('_id', 'asc'));
@@ -351,8 +355,17 @@ function createCloudbaseRepo(db, { sleep = ms => new Promise(resolve => setTimeo
       const { limit = 10, nowIso = new Date().toISOString() } = typeof options === 'number' ? { limit: options } : options;
       const cap = Number.isInteger(limit) ? Math.max(1, Math.min(25, limit)) : 10;
       const cutoff = new Date(Date.parse(nowIso) - 30 * 86400000).toISOString();
-      const where = _.and([{ provider: 'wechat_virtual_payment', status: _.in(['created', 'paid', 'fulfilled', 'partially_refunded']) },
-        _.or([{ status: _.in(['created', 'paid']) }, { providerAcknowledgedAt: _.eq(null) }, { providerAcknowledgedAt: _.exists(false) }, { fulfilledAt: _.gte(cutoff) }])]);
+      const settledStatus = _.in(['fulfilled', 'partially_refunded']);
+      const where = _.and([
+        { provider: 'wechat_virtual_payment', status: _.in(['created', 'paid', 'fulfilled', 'partially_refunded']) },
+        _.or([
+          { status: 'paid' },
+          { status: 'created', createdAt: _.gte(cutoff) },
+          { status: settledStatus, providerAcknowledgedAt: _.eq(null) },
+          { status: settledStatus, providerAcknowledgedAt: _.exists(false) },
+          { status: settledStatus, fulfilledAt: _.gte(cutoff) },
+        ]),
+      ]);
       // Sort and limit in the database: never load all pending / historical
       // orders just to select a small compensation batch in process memory.
       return readAll(col(COLLECTIONS.orders).where(where).orderBy('lastReconciledAt', 'asc').orderBy('_id', 'asc'), cap);

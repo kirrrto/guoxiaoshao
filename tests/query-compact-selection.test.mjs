@@ -350,7 +350,7 @@ test('shared valid observations preserve their actual sampling time and refund n
     sharedResult: true, allShared: true, balance: 4, charged: 1, refunded: 1,
     results: payload.storeNumbers.map(storeNumber => ({ storeNumber, status: 'available', observedAt: sampledAt, reused: true })) }) });
   await page.onQuery();
-  assert.match(page.data.restriction, /最近核实的结果，采集时间见各门店/);
+  assert.equal(page.data.restriction, null);
   assert.deepEqual(rt.messages, ['已展示最近核实的结果，本次未扣次']);
   assert.equal(page.data.boot.balance, 4);
   for (const row of page.data.result.results) {
@@ -382,8 +382,7 @@ test('mixed shared and newly collected results retain per-store times without cl
       { storeNumber: 'R639', status: 'unavailable', observedAt: collectedAt },
     ] }) });
   await page.onQuery();
-  assert.match(page.data.restriction, /采集时间见各门店/);
-  assert.doesNotMatch(page.data.restriction, /未扣次|返还/);
+  assert.equal(page.data.restriction, null);
   assert.equal(page.data.result.results[0].observedAt, sampledAt);
   assert.equal(page.data.result.results[1].observedAt, collectedAt);
   assert.equal(page.data.boot.balance, 3);
@@ -401,7 +400,7 @@ test('a reused result plus a failed store returns credits without claiming all r
     ] }) });
   await page.onQuery();
   assert.match(page.data.restriction, /部分门店暂未查询成功/);
-  assert.match(page.data.restriction, /部分门店复用近期核实结果，采集时间见各门店/);
+  assert.doesNotMatch(page.data.restriction, /复用近期核实结果/);
   assert.equal(page.data.result.results[0].observedAt, sampledAt);
   assert.equal(page.data.boot.balance, 4);
   assert.deepEqual(rt.messages, ['已展示最近核实的结果，本次未扣次']);
@@ -472,5 +471,34 @@ test('a saved custom CTO selection stays reference-only and cannot query or foll
   assert.match(typeof message === 'string' ? message : message.title, /官网定制款不支持 Apple Store 店内取货/);
   page.onAddFollow();
   assert.equal(rt.app.globalData.pendingFollow, null);
+  page.onUnload();
+});
+
+test('compactCatalogRaw strips bloated server metadata and onShow keeps accountReady when bootstrap is fresh', async () => {
+  const bloated = {
+    version: `${seed.version}|compact-test`,
+    families: seed.families,
+    stores: seed.stores,
+    products: [{ ...product, serverProvenance: 'unused-metadata', rawUpstream: { huge: true } }],
+  };
+  const { rt, page } = await opened({
+    catalogData: bloated,
+    getBoot: () => ({ ...boot(), serverTime: new Date().toISOString() }),
+  });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const persisted = rt.storage.get('gxs_catalog_v1');
+  assert.equal(persisted.products[0].partNumber, product.partNumber);
+  assert.equal(persisted.products[0].serverProvenance, undefined);
+  assert.equal(persisted.products[0].rawUpstream, undefined);
+
+  let resetToUnready = false;
+  const origSetData = page.setData.bind(page);
+  page.setData = patch => {
+    if (patch && patch.accountReady === false) resetToUnready = true;
+    return origSetData(patch);
+  };
+  await page.onShow();
+  assert.equal(resetToUnready, false);
+  assert.equal(page.data.accountReady, true);
   page.onUnload();
 });

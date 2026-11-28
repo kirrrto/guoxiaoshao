@@ -306,8 +306,8 @@ test('real wx-server-sdk 4.0.2 adapter preserves transaction results, null/objec
         const query = EJSON.parse(args.query);
         let rows;
         if (args.collectionName === C.config) {
-          assert.deepEqual(query._id, { $in: ['catalog', 'collector_status'] });
-          assert.equal(args.limit, 2);
+          assert.deepEqual(query._id, { $in: ['catalog', 'collector_status', 'upstream_breaker'] });
+          assert.equal(args.limit, 3);
           rows = Object.values(committed[C.config]);
         } else {
           assert.equal(args.collectionName, C.queries);
@@ -468,10 +468,15 @@ test('real wx-server-sdk 4.0.2 adapter preserves transaction results, null/objec
     assert.equal(committed[C.config].upstream_breaker.until, null);
     assert.equal(committed[C.config].upstream_breaker.probeId, null);
     assert.equal(committed[C.config]['collector_budget_2026-09-16'].dayCount, 2, 'recording an outcome must not consume another request budget');
-    committed[C.config] = { catalog: { _id: 'catalog', version: 'sdk-catalog' }, collector_status: { _id: 'collector_status', state: 'running', updatedAt: nowIso } };
+    committed[C.config] = {
+      catalog: { _id: 'catalog', version: 'sdk-catalog' },
+      collector_status: { _id: 'collector_status', state: 'running', updatedAt: nowIso },
+      upstream_breaker: { _id: 'upstream_breaker', until: null, trips: 0 },
+    };
     const metadata = await repo.getBootstrapMetadata();
     assert.equal(metadata.catalogMeta.version, 'sdk-catalog');
     assert.equal(metadata.collectorStatus.state, 'running');
+    assert.equal(metadata.upstreamBreaker.until, null);
   } finally {
     Database.reqClass = previousRequest;
     if (previousRuntime === undefined) delete process.env.TENCENTCLOUD_RUNENV; else process.env.TENCENTCLOUD_RUNENV = previousRuntime;

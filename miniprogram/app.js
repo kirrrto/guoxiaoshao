@@ -86,7 +86,7 @@ App({
     this.globalData.singlePage = Boolean(options && options.scene === 1154);
     this.captureAlert(options);
     this.captureSharedTarget(options);
-    this.prepareEntryCloud(options);
+    this.prepareEntryCloud(options, { prewarm: true });
     this.watchForUpdate();
   },
 
@@ -110,13 +110,22 @@ App({
 
   onHide() { this.runtimeVisibility = 'background'; },
 
-  prepareEntryCloud(options) {
+  prepareEntryCloud(options, { prewarm = false } = {}) {
     const path = options && options.path;
     // The guide renders from the bundled catalog. Its first later business
     // action can establish a connection through the usual API client.
     if (this.globalData.singlePage || path === 'pages/guide/index' || path === '/pages/guide/index' || !isOnline()) return;
     this.cloudReady = this.ensureCloud();
     this.cloudReady.catch(() => {});
+    if (prewarm) {
+      this.cloudReady.then(cloud => {
+        if (cloud && typeof cloud.callPreviewAction === 'function' && !this.globalData.singlePage) {
+          const store = require('./utils/store');
+          store.getBootstrap().catch(() => {});
+          store.getCatalog().catch(() => {});
+        }
+      }, () => {});
+    }
   },
 
   // Android WebView may not re-evaluate prefers-color-scheme media queries when
@@ -264,11 +273,11 @@ App({
       if (origin) {
         if (generation !== this.cloudInitGeneration) return this.globalData.cloud;
         this.globalData.cloudError = null;
-        this.globalData.cloud = createPreviewTransport(wx, origin, Date.now, {
-          apiFunction: cloudConfig.apiFunction,
-          fallbackCloud: () => this.initWxCloud(generation),
-        });
-        return this.globalData.cloud;
+        const transport = createPreviewTransport(wx, origin, Date.now);
+        this.globalData.cloud = transport;
+        // Pre-warm login in parallel with the initial catalog fetch without blocking ensureCloud.
+        if (typeof transport.ensureSession === 'function') transport.ensureSession().catch(() => {});
+        return transport;
       }
     }
     return this.initWxCloud(generation);

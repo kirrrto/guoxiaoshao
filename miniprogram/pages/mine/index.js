@@ -831,6 +831,11 @@ Page(require('../../utils/language').page('mine', {
   ensurePaymentController() {
     if (!this.paymentController) {
       this.paymentController = createPaymentController({ wx, call, makeId: typeof newId === 'function' ? () => newId('member') : undefined,
+      prepareSession: async () => {
+        const app = typeof getApp === 'function' ? getApp() : null;
+        const cloud = app && (typeof app.ensureCloud === 'function' ? await app.ensureCloud() : await app.cloudReady);
+        if (cloud && typeof cloud.ensureSession === 'function') await cloud.ensureSession({ minTtlMs: 60000 });
+      },
       onDiagnostic: (eventName, fields) => this.trackConversion(eventName, fields),
       onPriceChanged: product => this.applyPriceChange(product),
       onUpdate: patch => {

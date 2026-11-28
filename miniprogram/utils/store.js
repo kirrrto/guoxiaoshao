@@ -22,6 +22,25 @@ function getCatalogSeed() {
 const CATALOG_KEY = 'gxs_catalog_v1';
 const CATEGORY_ORDER = ['iphone', 'ipad', 'mac', 'watch', 'airpods', 'vision', 'homepod'];
 const CATEGORY_NAME = { iphone: 'iPhone', ipad: 'iPad', mac: 'Mac', watch: 'Watch', airpods: 'AirPods', vision: 'Vision Pro', homepod: 'HomePod' };
+const PRODUCT_UI_FIELDS = ['partNumber', 'category', 'familyKey', 'familyName', 'model', 'title', 'attributes', 'priceCny', 'comingSoon', 'supported', 'querySupported', 'monitorSupported', 'targetType', 'verificationStatus', 'imageUrl', 'imageAlt'];
+const PRODUCT_UI_FIELD_SET = new Set(PRODUCT_UI_FIELDS);
+
+function compactCatalogRaw(raw) {
+  if (!raw || typeof raw !== 'object') return raw;
+  return {
+    version: raw.version,
+    families: raw.families || [],
+    excludedFamilies: raw.excludedFamilies || [],
+    stores: raw.stores || [],
+    products: (raw.products || []).map(source => {
+      const product = {};
+      for (const key of PRODUCT_UI_FIELDS) {
+        if (source && source[key] !== undefined) product[key] = source[key];
+      }
+      return product;
+    }),
+  };
+}
 
 let bootstrapPromise = null;
 let bootstrapGeneration = 0;
@@ -76,7 +95,11 @@ function resetSession() {
   catch (error) { console.error('[gxs] conversion configuration', error); }
   latestQuota = null; latestBalance = null; quotaOwner = null;
   bootstrapFetchedAt = 0; catalogCheckedAt = 0; catalogRetryAt = 0; catalogPromise = null; catalogGeneration += 1;
-  const app = getApp(); app.globalData.catalog = null; app.globalData.lastQuery = null; app.globalData.pendingFollow = null;
+  const app = getApp();
+  if (app && app.globalData && app.globalData.cloud && typeof app.globalData.cloud.clearSession === 'function') {
+    app.globalData.cloud.clearSession();
+  }
+  app.globalData.catalog = null; app.globalData.lastQuery = null; app.globalData.pendingFollow = null;
   app.globalData.pendingMemberFollow = null;
 }
 async function getFollows({ force = false } = {}) {
@@ -141,6 +164,36 @@ async function refreshBootstrap() {
 function bootstrapNow(boot, localNow = Date.now()) {
   return serverClock && boot?.identity?.userKey === serverClock.owner && Number.isFinite(serverClock.at)
     ? serverClock.at + (localNow - serverClock.received) : localNow;
+}
+
+function syncServerClock(boot, localNow = Date.now()) {
+  const owner = boot?.identity?.userKey;
+  const at = Date.parse(boot?.serverTime);
+  if (!owner || !Number.isFinite(at)) return false;
+  if (!serverClock || serverClock.owner !== owner || !Number.isFinite(serverClock.at)) {
+    serverClock = { owner, at, received: localNow, roundTripMs: 0 };
+    return true;
+  }
+  return false;
+}
+
+// A slow bootstrap RTT can lag behind subsequent fast writes/reads for the same
+// account; tighten the lower bound only within the measured bootstrap RTT envelope.
+function observeServerTime(owner, iso, localNow = Date.now(), startedAt = localNow) {
+  if (!owner || !serverClock || serverClock.owner !== owner || !Number.isFinite(serverClock.at)) return false;
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return false;
+  const current = serverClock.at + (localNow - serverClock.received);
+  const upperBound = current + (serverClock.roundTripMs || 0);
+  if (at <= current || at > upperBound) return false;
+  const rtt = Math.max(0, localNow - startedAt);
+  serverClock = {
+    owner,
+    at,
+    received: localNow,
+    roundTripMs: Math.min(rtt, Math.max(0, upperBound - at)),
+  };
+  return true;
 }
 
 // Server time was sampled during bootstrap. Only a displayed observation may
@@ -275,6 +328,20 @@ function subscribeQuota(listener) {
   return () => quotaListeners.delete(listener);
 }
 
+function peekFreshBootstrap() {
+  if (pendingFollowCountWrites.size) return null;
+  const app = getApp();
+  const cached = app && app.globalData && app.globalData.bootstrap;
+  if (!cached || !cached.identity || !cached.identity.userKey) return null;
+  const localNow = Date.now(), now = bootstrapNow(cached, localNow);
+  const beijingDay = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
+  const member = cached.membership;
+  const tierExpiry = member?.planId === 'member_365d' ? member.annualExpiresAt : member?.planId === 'member_30d' ? member.enhancedExpiresAt : null;
+  const expired = member?.active && [member.expiresAt, tierExpiry].some(value => Date.parse(value) <= now);
+  const changedDay = cached.quota && cached.quota.dayKey && cached.quota.dayKey !== beijingDay;
+  return localNow - bootstrapFetchedAt < BOOTSTRAP_TTL_MS && !expired && !changedDay ? cached : null;
+}
+
 async function getBootstrap({ force = false, afterFollowWrites = false } = {}) {
   // Mine can open before a save returns. Its count must come from a read after the write settles.
   if (afterFollowWrites && pendingFollowCountWrites.size) {
@@ -380,10 +447,19 @@ function subscribeCatalog(listener) {
   return () => catalogListeners.delete(listener);
 }
 
+function normalizeCatalogStorage(value) {
+  if (!validCatalog(value)) return null;
+  const hasExtraFields = value.products.some(p => p && Object.keys(p).some(k => !PRODUCT_UI_FIELD_SET.has(k)));
+  if (!hasExtraFields) return value;
+  const compact = compactCatalogRaw(value);
+  writeSession(CATALOG_KEY, compact);
+  return compact;
+}
+
 function cachedCatalog() {
   if (!catalogStorageRead && typeof wx.getStorage !== 'function') {
     catalogStorageRead = true;
-    try { const value = wx.getStorageSync(CATALOG_KEY); catalogRaw = validCatalog(value) ? value : null; }
+    try { catalogRaw = normalizeCatalogStorage(wx.getStorageSync(CATALOG_KEY)); }
     catch (e) { catalogRaw = null; }
   }
   return catalogRaw;
@@ -394,7 +470,7 @@ function loadCatalogCache() {
   if (catalogStoragePromise) return catalogStoragePromise;
   catalogStoragePromise = readSession(CATALOG_KEY).then(value => {
     catalogStorageRead = true;
-    catalogRaw = validCatalog(value) ? value : null;
+    catalogRaw = normalizeCatalogStorage(value);
     return catalogRaw;
   });
   return catalogStoragePromise;
@@ -433,8 +509,9 @@ async function refreshCatalog({ force = false } = {}) {
       }
       const indexed = indexCatalog(response);
       app.globalData.catalog = indexed;
-      catalogRaw = response;
-      writeSession(CATALOG_KEY, response);
+      const compact = compactCatalogRaw(response);
+      catalogRaw = compact;
+      writeSession(CATALOG_KEY, compact);
       if (!current || current.version !== indexed.version) {
         for (const listener of catalogListeners) { try { listener(indexed); } catch (e) { console.error('[gxs] catalog listener', e); } }
       }
@@ -474,4 +551,4 @@ async function getCatalog({ force = false } = {}) {
   return catalog;
 }
 
-module.exports = { bootstrapNow, observationLeadMs, getBootstrap, refreshBootstrap, invalidateBootstrap, currentQuotaOwner, quotaAccountMatches, publishSettings, publishQuota, publishQueryBalance, currentQuota, subscribeQuota, publishSubscriptions, subscribeSubscriptions, getQuotaGeneration, getCatalog, refreshCatalog, currentCatalog, subscribeCatalog, getFollows, invalidateFollows, trackFollowCountWrite, resetSession, CATEGORY_NAME };
+module.exports = { bootstrapNow, observationLeadMs, syncServerClock, observeServerTime, peekFreshBootstrap, compactCatalogRaw, getBootstrap, refreshBootstrap, invalidateBootstrap, currentQuotaOwner, quotaAccountMatches, publishSettings, publishQuota, publishQueryBalance, currentQuota, subscribeQuota, publishSubscriptions, subscribeSubscriptions, getQuotaGeneration, getCatalog, refreshCatalog, currentCatalog, subscribeCatalog, getFollows, invalidateFollows, trackFollowCountWrite, resetSession, CATEGORY_NAME };

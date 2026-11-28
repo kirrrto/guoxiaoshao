@@ -23,8 +23,8 @@ function fmtDateTime(iso) {
   return d ? `${fmtDate(iso)} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}` : '—';
 }
 
-function todayKey() {
-  return fmtDate(Date.now());
+function todayKey(now = Date.now()) {
+  return fmtDate(now);
 }
 
 // History and reminder records keep the latest 10 Beijing days (server: engine/retention.js).
@@ -96,8 +96,24 @@ const REASON_TEXT = {
   product_retired: '该老款官方取货接口已停用，请改选新款配置',
 };
 
+function reasonCode(value) {
+  if (value == null) return null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    return trimmed === '[object Object]' ? 'upstream_unavailable' : trimmed;
+  }
+  if (typeof value === 'object') {
+    const raw = typeof value.code === 'string' ? value.code.trim()
+      : typeof value.reason === 'string' ? value.reason.trim() : '';
+    return raw && raw !== '[object Object]' ? raw : 'upstream_unavailable';
+  }
+  return 'upstream_unavailable';
+}
+
 function reasonText(code) {
-  return REASON_TEXT[code] || code || '';
+  const normalized = reasonCode(code);
+  return normalized ? (REASON_TEXT[normalized] || normalized) : '';
 }
 
 const COLLECTOR_TEXT = {
@@ -138,7 +154,7 @@ function observation(iso, now = Date.now(), leadMs = 0) {
 function pickupExpiry(records) {
   let earliest = Infinity;
   for (const record of records || []) {
-    if (record.status !== 'available' || record.observationState !== 'fresh') continue;
+    if (record.observationState !== 'fresh') continue;
     const when = Date.parse(record.knownAt || record.observedAt) + STOCK_FRESH_MS + 1;
     if (Number.isFinite(when)) earliest = Math.min(earliest, when);
   }
@@ -175,4 +191,4 @@ function stockObservation(record = {}, now = Date.now(), options = {}) {
     observationNote: Number.isFinite(elapsed) && elapsed >= 0 && elapsed < 1000 ? '本次状态刚记录，时长待后续观测确认。' : null };
 }
 
-module.exports = { fmtTime, fmtDate, fmtDateTime, todayKey, RETENTION_DAYS, retentionStartKey, relative, duration, statusMeta, eventMeta, reasonText, collectorMeta, fen, observation, plausibleObservation, stockObservation, pickupExpiry };
+module.exports = { fmtTime, fmtDate, fmtDateTime, todayKey, RETENTION_DAYS, retentionStartKey, relative, duration, statusMeta, eventMeta, reasonCode, reasonText, collectorMeta, fen, observation, plausibleObservation, stockObservation, pickupExpiry };

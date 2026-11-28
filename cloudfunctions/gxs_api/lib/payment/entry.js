@@ -3,7 +3,7 @@ const { randomUUID } = require('node:crypto');
 const { mergeConfig } = require('../config');
 const connection = require('../connection');
 const { paymentTimerIdentity } = require('./timer-context');
-const { PaymentProtocolError } = require('./errors');
+const { PaymentProtocolError, classifyPaymentError } = require('./errors');
 const { snapshotTermsValid } = require('./plans');
 
 const CALLBACK_PATH = '/payment/callback';
@@ -139,7 +139,7 @@ function createPaymentEntry({ repo, fetchImpl = globalThis.fetch, clock = defaul
       paymentEnv: invocationEnv, paymentProvider, paymentCacheAllowed: clock === defaultClock, log,
       identity: { appid: connection.consumerAppid, userKey: null, isOperator: false, isAdmin: false } };
   };
-  const warn = stage => { if (log && typeof log.warn === 'function') log.warn('[gxs_api] payment entry failed', { stage }); };
+  const warn = (stage, error) => { if (log && typeof log.warn === 'function') log.warn('[gxs_api] payment entry failed', error ? classifyPaymentError(error, stage) : { stage }); };
 
   async function http(event, invocationEnv) {
     const path = callbackPathOf(event);
@@ -159,6 +159,7 @@ function createPaymentEntry({ repo, fetchImpl = globalThis.fetch, clock = defaul
       stage = 'verification';
       const verified = provider.verifyCallback({ method, query: queryMeta.query, body: event.body, isBase64Encoded: event.isBase64Encoded === true });
       if (verified.kind === 'challenge' && method === 'GET') return response(200, verified.echo);
+      if (method === 'POST' && verified.kind === 'ignored_wechat_push' && verified.encrypted === true) return response(200, provider.callbackSuccess());
       if (method !== 'POST' || verified.kind !== 'event' || verified.encrypted !== true || !['xpay_goods_deliver_notify', 'xpay_refund_notify'].includes(verified.event)) return response(403, 'forbidden');
       stage = 'order_lookup';
       if (typeof verified.outTradeNo !== 'string' || !/^(?!_)[A-Za-z0-9_-]{8,32}$/.test(verified.outTradeNo)) return response(403, 'forbidden');
@@ -186,7 +187,7 @@ function createPaymentEntry({ repo, fetchImpl = globalThis.fetch, clock = defaul
       return response(200, provider.callbackSuccess());
     } catch (error) {
       if (stage === 'verification' && log && typeof log.warn === 'function') log.warn('[gxs_api] payment entry failed', httpVerificationDiagnostics(event, queryMeta, error));
-      else warn(stage);
+      else warn(stage, error);
       return response(stage === 'verification' ? 403 : 503, stage === 'verification' ? 'forbidden' : 'retry');
     }
   }
@@ -195,6 +196,21 @@ function createPaymentEntry({ repo, fetchImpl = globalThis.fetch, clock = defaul
     if (invocationEnv.GXS_ENABLE_PAYMENT_RECONCILE !== 'true') return { ok: true, state: 'process_disabled', scanned: 0 };
     const ownerId = `payment-timer-${randomUUID()}`, started = clock().getTime(), deadline = started + MAX_RUN_MS;
     let scanned = 0, reconciled = 0, failed = 0, held = false;
+    const byCategory = Object.create(null);
+    const byCode = Object.create(null);
+    const wechatCodeSet = new Set();
+    const recordDiagnostic = (stage, error) => {
+      const diagnostic = classifyPaymentError(error, stage);
+      byCategory[diagnostic.category] = (byCategory[diagnostic.category] || 0) + 1;
+      byCode[diagnostic.code] = (byCode[diagnostic.code] || 0) + 1;
+      if (diagnostic.wechatCode !== null) wechatCodeSet.add(diagnostic.wechatCode);
+      if (log && typeof log.warn === 'function') log.warn('[gxs_api] payment entry failed', diagnostic);
+    };
+    const buildDiagnostics = () => ({
+      byCategory: { ...byCategory },
+      byCode: { ...byCode },
+      wechatCodes: [...wechatCodeSet].sort((a, b) => a - b),
+    });
     const acquire = async () => {
       const now = clock();
       return (await repo.acquireLease({ id: LEASE_ID, ownerId, now: now.toISOString(), expiresAt: new Date(now.getTime() + LEASE_MS).toISOString() })).acquired;
@@ -206,13 +222,13 @@ function createPaymentEntry({ repo, fetchImpl = globalThis.fetch, clock = defaul
       const orders = await repo.listReconcileOrders({ limit: 10, nowIso: ctx.nowIso });
       for (const order of orders) {
         if (clock().getTime() + CALL_BUDGET_MS > deadline) break;
-        if (!await acquire()) { held = false; return { ok: true, state: 'lease_lost', scanned, reconciled, failed }; }
+        if (!await acquire()) { held = false; return { ok: true, state: 'lease_lost', scanned, reconciled, failed, ...(failed > 0 ? { diagnostics: buildDiagnostics() } : {}) }; }
         scanned++;
         try {
           const now = clock();
           await reconcile({ ...ctx, now, nowIso: now.toISOString() }, order, { acknowledge: true });
           reconciled++;
-        } catch { failed++; warn('scheduled_order'); }
+        } catch (error) { failed++; recordDiagnostic('scheduled_order', error); }
         finally {
           // Failed orders rotate too, so one persistent upstream error cannot
           // starve new paid orders. This patch never changes payment status.
@@ -220,8 +236,8 @@ function createPaymentEntry({ repo, fetchImpl = globalThis.fetch, clock = defaul
           catch { warn('scheduled_progress'); }
         }
       }
-      return { ok: true, state: 'completed', scanned, reconciled, failed, deadlineReached: clock().getTime() + CALL_BUDGET_MS > deadline };
-    } catch { warn('scheduled_scan'); return { ok: false, state: 'retry', scanned, reconciled, failed }; }
+      return { ok: true, state: 'completed', scanned, reconciled, failed, deadlineReached: clock().getTime() + CALL_BUDGET_MS > deadline, ...(failed > 0 ? { diagnostics: buildDiagnostics() } : {}) };
+    } catch (error) { recordDiagnostic('scheduled_scan', error); return { ok: false, state: 'retry', scanned, reconciled, failed, diagnostics: buildDiagnostics() }; }
     finally {
       if (held) {
         try { await repo.releaseLease({ id: LEASE_ID, ownerId }); }
@@ -230,7 +246,7 @@ function createPaymentEntry({ repo, fetchImpl = globalThis.fetch, clock = defaul
     }
   }
 
-  return async function main(event = {}, context = {}, wxContext = {}) {
+  const handler = async function main(event = {}, context = {}, wxContext = {}) {
     // Cloud runtimes may replace process.env between warm invocations. Resolve
     // it alongside this invocation's SDK context, not when the factory loads.
     // Explicit test/dependency injection remains stable and isolated.
@@ -251,6 +267,8 @@ function createPaymentEntry({ repo, fetchImpl = globalThis.fetch, clock = defaul
     }
     return handleAction(event, wxContext, context);
   };
+  handler.runScheduledReconcile = () => scheduled(env === undefined ? process.env : env);
+  return handler;
 }
 
 module.exports = { createPaymentEntry, isTrustedPaymentTimer, callbackMatchesOrder, CALLBACK_PATH, TRIGGER_NAME, LEASE_ID, MAX_RUN_MS };

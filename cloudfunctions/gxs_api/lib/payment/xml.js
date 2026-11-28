@@ -35,14 +35,12 @@ function unescapeXml(text) {
   });
 }
 
-// Deliberately a small XML subset: WeChat event elements + text/CDATA. No DTD,
-// entities, attributes, comments, namespaces, mixed content or duplicate keys.
-// This avoids regex field extraction accepting ambiguous financial messages.
-function parseXml(source) {
+function parseXmlInternal(source, { allowDuplicateSiblings = false } = {}) {
   if (typeof source !== 'string' || Buffer.byteLength(source, 'utf8') > MAX_BODY_BYTES) fail('payment_callback_too_large');
   source = source.replace(/^\uFEFF/, '').replace(/^\s*<\?xml\s+version=["']1\.0["'](?:\s+encoding=["']UTF-8["'])?\s*\?>/i, '').trim();
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(source) || /<!DOCTYPE|<!ENTITY|<\?|<!--/i.test(source)) fail('payment_callback_invalid_xml');
-  let position = 0; let nodes = 0;
+  let position = 0; let nodes = 0; let hasDuplicateFields = false;
+  const duplicateKeys = new Set();
   function element(depth) {
     if (depth > 8 || ++nodes > 256) fail('payment_callback_invalid_xml');
     const opening = /^<([A-Za-z_][A-Za-z0-9_]*)(\s*\/)?>/.exec(source.slice(position));
@@ -62,8 +60,16 @@ function parseXml(source) {
         content += source.slice(position + 9, end); position = end + 3;
       } else if (source[position] === '<') {
         const child = element(depth + 1);
-        if (Object.hasOwn(children, child.name)) fail('payment_callback_duplicate_field');
-        children[child.name] = child.value; hasChildren = true;
+        if (Object.hasOwn(children, child.name)) {
+          if (!allowDuplicateSiblings) fail('payment_callback_duplicate_field');
+          hasDuplicateFields = true;
+          duplicateKeys.add(`${depth}:${child.name}`);
+          if (Array.isArray(children[child.name])) children[child.name].push(child.value);
+          else children[child.name] = [children[child.name], child.value];
+        } else {
+          children[child.name] = child.value;
+        }
+        hasChildren = true;
       } else {
         const end = source.indexOf('<', position);
         if (end < 0) fail('payment_callback_invalid_xml');
@@ -74,7 +80,20 @@ function parseXml(source) {
   }
   const root = element(0);
   if (position !== source.length || root.name !== 'xml' || !root.value || typeof root.value !== 'object') fail('payment_callback_invalid_xml');
-  return root.value;
+  return { root: root.value, hasDuplicateFields, duplicateKeys };
 }
 
-module.exports = { MAX_BODY_BYTES, utf8, decodeBody, parseXml };
+// Deliberately a small XML subset: WeChat event elements + text/CDATA. No DTD,
+// entities, attributes, comments, namespaces, mixed content or duplicate keys.
+// This avoids regex field extraction accepting ambiguous financial messages.
+function parseXml(source) {
+  return parseXmlInternal(source, { allowDuplicateSiblings: false }).root;
+}
+
+// Allows repeated sibling tags (e.g. multiple <List> items inside WeChat
+// subscribe_msg_popup_event) while preserving strict structural validation.
+function parseWechatPushEnvelope(source) {
+  return parseXmlInternal(source, { allowDuplicateSiblings: true });
+}
+
+module.exports = { MAX_BODY_BYTES, utf8, decodeBody, parseXml, parseWechatPushEnvelope };

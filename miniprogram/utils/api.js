@@ -105,7 +105,9 @@ async function callOnce(action, payload, attempt, retry) {
   try {
     response = await callWithDeadline(cloud, action, payload, clientTraceId);
   } catch (error) {
-    throw transportError('call_failed', friendlyCallError(error), error, { action, phase: 'call_function', attempt, startedAt, clientTraceId });
+    const msg = `${transportCode(error) || ''} ${transportMessage(error)}`;
+    const code = isDomainError(error, msg) ? 'request_domain_not_configured' : 'call_failed';
+    throw transportError(code, friendlyCallError(error), error, { action, phase: 'call_function', attempt, startedAt, clientTraceId });
   }
   const result = response && response.result;
   if (!result || typeof result !== 'object') throw new ApiError('bad_response', '服务返回格式异常');
@@ -133,6 +135,11 @@ function transportCode(error) {
   return match ? Number(match[1]) : null;
 }
 
+function isDomainError(original, msg) {
+  return (original && original.code === 'request_domain_not_configured')
+    || /url not in domain list|not in domain list|不在.*合法域名/i.test(msg);
+}
+
 /** Keep enough context to locate a failing action without recording account data or payloads. */
 function transportError(code, message, original, context) {
   const msg = transportMessage(original), errCode = transportCode(original);
@@ -145,7 +152,9 @@ function transportError(code, message, original, context) {
   const error = new ApiError(code, message, details);
   // An authorization/configuration failure is not repaired by repeating it.
   // Unknown failures remain visible for an explicit user retry.
-  error.retryable = !(original && original.localDeadline) && errCode !== -601017 && !/not allowed|permission denied|access denied/i.test(msg)
+  error.retryable = !(original && original.localDeadline) && errCode !== -601017
+    && !isDomainError(original, msg)
+    && !/not allowed|permission denied|access denied/i.test(msg)
     && ([-601008, -404006].includes(errCode) || /超时|timeout|timed\s*out|empty poll result base resp|request:fail|network|ERR_INTERNET|ERR_NAME|ERR_CONNECTION|offline/i.test(msg));
   try {
     const log = typeof wx.getRealtimeLogManager === 'function' ? wx.getRealtimeLogManager() : null;
@@ -156,6 +165,7 @@ function transportError(code, message, original, context) {
 
 function friendlyCallError(error) {
   const msg = `${transportCode(error) || ''} ${transportMessage(error)}`;
+  if (isDomainError(error, msg)) return '小程序合法域名尚未生效（https://flowermean.com），请在微信后台确认服务器域名配置后重新打开';
   if (/-601017|not allowed/i.test(msg)) return '共享环境拒绝了当前小程序（cloudbase_auth 未放行）';
   if (/-601022|-601023/.test(msg)) return '资源方 cloudbase_auth 调用失败，请检查其部署';
   if (/-404006|empty poll result base resp/i.test(msg)) return '连接暂时中断，结果尚未确认，请重试。';

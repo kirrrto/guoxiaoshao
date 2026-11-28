@@ -86,7 +86,13 @@ export function createMemoryRepo(seed = {}) {
     async getConfig() { return get(COLLECTIONS.config, 'runtime'); },
     async saveConfig(config) { put(COLLECTIONS.config, { ...config, _id: 'runtime' }); },
     async getCatalogMeta() { return get(COLLECTIONS.config, 'catalog'); },
-    async getBootstrapMetadata() { return { catalogMeta: get(COLLECTIONS.config, 'catalog'), collectorStatus: get(COLLECTIONS.config, 'collector_status') }; },
+    async getBootstrapMetadata() {
+      return {
+        catalogMeta: get(COLLECTIONS.config, 'catalog'),
+        collectorStatus: get(COLLECTIONS.config, 'collector_status'),
+        upstreamBreaker: get(COLLECTIONS.config, 'upstream_breaker'),
+      };
+    },
     async listStores() { return all(COLLECTIONS.catalogStores); },
     async listProducts() { return all(COLLECTIONS.catalogProducts); },
     async getProduct(partNumber) { return get(COLLECTIONS.catalogProducts, partNumber); },
@@ -168,8 +174,10 @@ export function createMemoryRepo(seed = {}) {
       const { limit = 10, nowIso = new Date().toISOString() } = typeof options === 'number' ? { limit: options } : options;
       const cap = Number.isInteger(limit) ? Math.max(1, Math.min(25, limit)) : 10;
       const cutoff = new Date(Date.parse(nowIso) - 30 * 86400000).toISOString();
-      return all(COLLECTIONS.orders).filter(o => o.provider === 'wechat_virtual_payment' && ['created', 'paid', 'fulfilled', 'partially_refunded'].includes(o.status)
-        && (['created', 'paid'].includes(o.status) || !o.providerAcknowledgedAt || o.fulfilledAt >= cutoff))
+      return all(COLLECTIONS.orders).filter(o => o.provider === 'wechat_virtual_payment'
+        && (o.status === 'paid'
+          || (o.status === 'created' && o.createdAt >= cutoff)
+          || (['fulfilled', 'partially_refunded'].includes(o.status) && (!o.providerAcknowledgedAt || o.fulfilledAt >= cutoff))))
         .sort((a, b) => String(a.lastReconciledAt || '').localeCompare(String(b.lastReconciledAt || '')) || a._id.localeCompare(b._id)).slice(0, cap);
     },
     async saveOrder(order) { put(COLLECTIONS.orders, order); },

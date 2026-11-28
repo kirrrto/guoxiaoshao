@@ -1,7 +1,7 @@
 'use strict';
 const { createHash, createDecipheriv, timingSafeEqual } = require('node:crypto');
 const { fail } = require('./errors');
-const { MAX_BODY_BYTES, utf8, decodeBody, parseXml } = require('./xml');
+const { MAX_BODY_BYTES, utf8, decodeBody, parseXml, parseWechatPushEnvelope } = require('./xml');
 
 const scalar = value => typeof value === 'string' && value.length <= 1024 ? value : null;
 const integer = value => typeof value === 'string' && /^-?\d{1,15}$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
@@ -101,9 +101,26 @@ function createCallbackVerifier({ appid, expectedAppid, token, aesKey, mode = 's
     let data; let encrypted = false;
     if (mode === 'safe') {
       if (typeof envelope.Encrypt !== 'string' || !validSignature(query.msg_signature, sha1([tokenValue, timestamp, nonce, envelope.Encrypt]))) fail('payment_callback_invalid_signature');
-      data = parseXml(decrypt(envelope.Encrypt, aesValue, expectedAppid)); encrypted = true;
-      if (envelope.ToUserName && data.ToUserName && envelope.ToUserName !== data.ToUserName) fail('payment_callback_recipient_mismatch');
-      if (originalId && data.ToUserName !== originalId) fail('payment_callback_recipient_mismatch');
+      const decrypted = decrypt(envelope.Encrypt, aesValue, expectedAppid);
+      encrypted = true;
+      const push = parseWechatPushEnvelope(decrypted);
+      const top = push.root;
+      if (top.ToUserName !== undefined && typeof top.ToUserName !== 'string') fail('payment_callback_invalid_xml');
+      if (envelope.ToUserName && top.ToUserName && envelope.ToUserName !== top.ToUserName) fail('payment_callback_recipient_mismatch');
+      if (originalId && top.ToUserName !== originalId) fail('payment_callback_recipient_mismatch');
+      if (typeof top.MsgType !== 'string' || Array.isArray(top.MsgType)) fail('payment_callback_invalid_event');
+      if (top.MsgType === 'event' && (typeof top.Event !== 'string' || Array.isArray(top.Event))) fail('payment_callback_invalid_event');
+      const isXpayEvent = top.MsgType === 'event' && typeof top.Event === 'string' && top.Event.startsWith('xpay_');
+      if (!isXpayEvent) {
+        return {
+          kind: 'ignored_wechat_push',
+          msgType: scalar(top.MsgType),
+          event: top.MsgType === 'event' ? scalar(top.Event) : 'non_event',
+          authenticatedAppid: expectedAppid,
+          encrypted: true,
+        };
+      }
+      data = parseXml(decrypted);
     } else {
       if (envelope.Encrypt !== undefined || query.encrypt_type === 'aes' || !validSignature(query.signature, sha1([tokenValue, timestamp, nonce]))) fail('payment_callback_invalid_signature');
       data = envelope;

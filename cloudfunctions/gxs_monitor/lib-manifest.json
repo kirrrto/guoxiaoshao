@@ -183,8 +183,8 @@
     },
     {
       "path": "repo/cloudbase-repo.js",
-      "bytes": 29701,
-      "sha256": "b2696d2d6b9c1659d8ffb619fc7f0d0f3c4a94314c287f14989645464af88bd9"
+      "bytes": 30075,
+      "sha256": "53ddc3a5f570a4a2b3f1ce47390f81ff811ee66f2f609712a02928cac1119a7e"
     },
     {
       "path": "repo/current-availability.js",

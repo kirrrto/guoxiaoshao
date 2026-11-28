@@ -1,6 +1,6 @@
 'use strict';
 const { createHmac } = require('node:crypto');
-const { fail, PaymentProtocolError } = require('./errors');
+const { fail, PaymentProtocolError, attachPaymentMeta } = require('./errors');
 const { requestJson, withDeadline, createAccessTokenProvider } = require('./transport');
 const { createCallbackVerifier, callbackSuccess } = require('./callback');
 const { planForTerms } = require('./plans');
@@ -81,22 +81,26 @@ function createVirtualPaymentProvider({ config = {}, expectedAppid, env = proces
   }
 
   async function preparePayment({ outTradeNo, openid, appid: callerAppid, loginCode }) {
-    const readiness = getReadiness(); if (!readiness.ready) fail(readiness.reason);
-    if (callerAppid !== expectedAppid) fail('payment_consumer_appid_mismatch');
-    checkOrderInput(openid, outTradeNo);
-    if (!stringValue(loginCode)) fail('payment_login_code_missing');
-    return withDeadline(timeout, async signal => {
-      const params = new URLSearchParams({ appid, secret: appSecret, js_code: loginCode, grant_type: 'authorization_code' });
-      const session = await requestJson(fetchImpl, `${API_ORIGIN}/sns/jscode2session?${params}`, { method: 'GET' }, signal);
-      if (session.openid !== openid) fail('payment_openid_mismatch');
-      if (typeof session.session_key !== 'string' || !/^[A-Za-z0-9+/]{22}==$/.test(session.session_key)
-          || Buffer.from(session.session_key, 'base64').length !== 16) fail('payment_invalid_session');
-      const signData = JSON.stringify({ offerId: settings.offerId, buyQuantity: 1, env: 0, currencyType: 'CNY',
-        productId: settings.productId, goodsPrice: settings.goodsPrice === undefined ? settings.priceFen : settings.goodsPrice,
-        ...(settings.activitySellingPrice == null ? {} : { activitySellingPrice: settings.activitySellingPrice }), outTradeNo, attach: outTradeNo });
-      return { mode: 'short_series_goods', signData,
-        paySig: signPayment(appKey, 'requestVirtualPayment', signData), signature: signUser(session.session_key, signData) };
-    });
+    try {
+      const readiness = getReadiness(); if (!readiness.ready) fail(readiness.reason);
+      if (callerAppid !== expectedAppid) fail('payment_consumer_appid_mismatch');
+      checkOrderInput(openid, outTradeNo);
+      if (!stringValue(loginCode)) fail('payment_login_code_missing');
+      return await withDeadline(timeout, async signal => {
+        const params = new URLSearchParams({ appid, secret: appSecret, js_code: loginCode, grant_type: 'authorization_code' });
+        const session = await requestJson(fetchImpl, `${API_ORIGIN}/sns/jscode2session?${params}`, { method: 'GET' }, signal);
+        if (session.openid !== openid) fail('payment_openid_mismatch');
+        if (typeof session.session_key !== 'string' || !/^[A-Za-z0-9+/]{22}==$/.test(session.session_key)
+            || Buffer.from(session.session_key, 'base64').length !== 16) fail('payment_invalid_session');
+        const signData = JSON.stringify({ offerId: settings.offerId, buyQuantity: 1, env: 0, currencyType: 'CNY',
+          productId: settings.productId, goodsPrice: settings.goodsPrice === undefined ? settings.priceFen : settings.goodsPrice,
+          ...(settings.activitySellingPrice == null ? {} : { activitySellingPrice: settings.activitySellingPrice }), outTradeNo, attach: outTradeNo });
+        return { mode: 'short_series_goods', signData,
+          paySig: signPayment(appKey, 'requestVirtualPayment', signData), signature: signUser(session.session_key, signData) };
+      });
+    } catch (error) {
+      throw attachPaymentMeta(error, { operation: 'code2session' });
+    }
   }
 
   async function xpay(path, payload, { signed = true, allowEmpty = false } = {}) {
@@ -118,18 +122,26 @@ function createVirtualPaymentProvider({ config = {}, expectedAppid, env = proces
   }
 
   async function queryOrder({ openid, outTradeNo }) {
-    checkOrderInput(openid, outTradeNo);
-    const result = await xpay('/xpay/query_order', { openid, env: 0, order_id: outTradeNo });
-    if (result.errcode !== 0) fail('payment_invalid_order_response');
-    return normalizeOrder(result, openid, outTradeNo, expectedAppid);
+    try {
+      checkOrderInput(openid, outTradeNo);
+      const result = await xpay('/xpay/query_order', { openid, env: 0, order_id: outTradeNo });
+      if (result.errcode !== 0) fail('payment_invalid_order_response');
+      return normalizeOrder(result, openid, outTradeNo, expectedAppid);
+    } catch (error) {
+      throw attachPaymentMeta(error, { operation: 'query_order' });
+    }
   }
 
   // Only call after durable recovery delivery. Normal successful callback
   // handling already acknowledges delivery and does not need this API call.
   async function acknowledgeDelivery({ outTradeNo }) {
-    if (!orderIdValid(outTradeNo)) fail('payment_invalid_order_id');
-    await xpay('/xpay/notify_provide_goods', { order_id: outTradeNo, env: 0 }, { signed: false, allowEmpty: true });
-    return { acknowledged: true };
+    try {
+      if (!orderIdValid(outTradeNo)) fail('payment_invalid_order_id');
+      await xpay('/xpay/notify_provide_goods', { order_id: outTradeNo, env: 0 }, { signed: false, allowEmpty: true });
+      return { acknowledged: true };
+    } catch (error) {
+      throw attachPaymentMeta(error, { operation: 'notify_provide_goods' });
+    }
   }
 
   return { getReadiness, preparePayment, queryOrder, acknowledgeDelivery,

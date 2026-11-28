@@ -1,8 +1,8 @@
 const language = require('../../utils/language');
 const { call } = require('../../utils/api');
 const { decodeMarketCatalog } = require('../../utils/market-catalog');
-const { plausibleObservation } = require('../../utils/format');
-const { bootstrapNow, observationLeadMs, getBootstrap, currentQuotaOwner, publishQueryBalance, publishQuota, currentQuota, subscribeQuota } = require('../../utils/store');
+const { plausibleObservation, reasonCode } = require('../../utils/format');
+const { bootstrapNow, observationLeadMs, syncServerClock, observeServerTime, getBootstrap, currentQuotaOwner, publishQueryBalance, publishQuota, currentQuota, subscribeQuota } = require('../../utils/store');
 const { readSession, writeSession } = require('../../utils/session');
 const operation = require('../../utils/operation');
 const { syncTabBar, releaseTabBar } = require('../../utils/tab-bar');
@@ -99,6 +99,7 @@ Page(require('../../utils/language').page('markets', {
           }
           this.owner = boot.identity.userKey;
           this.boot = boot;
+          syncServerClock(boot);
           this.accountReady = true;
         } catch (_) {
           if (current()) { this.accountReady = false; this.accountError = true; }
@@ -418,16 +419,20 @@ Page(require('../../utils/language').page('markets', {
     this.paint();
     const pending = operation.beginQuery('mq', target, owner, maxCost);
     const queryId = pending.id;
+    const queryStartedAt = Date.now();
     try {
       const response = await call('market.pickup', { ...target, queryId, expectedUserKey: owner, maxCost: pending.maxCost });
       if (!response || response.market !== target.market || response.queryId !== queryId) throw { code: 'bad_response' };
+      const responseReason = reasonCode(response.reason);
       const row = Array.isArray(response.results) && response.results.find(item => item && item.market === target.market
         && item.partNumber === target.partNumber && item.storeNumber === target.storeNumbers[0]);
       if ((response.ok || (response.results && response.results.length)) && !row) throw { code: 'bad_response' };
-      if (response.reason !== 'query_in_progress') operation.finish('mq', queryId, owner);
+      const rowReason = reasonCode(row && row.reason);
+      if (response.replayed !== true) observeServerTime(owner, response.finishedAt || response.queriedAt, Date.now(), queryStartedAt);
+      if (responseReason !== 'query_in_progress') operation.finish('mq', queryId, owner);
       if (this.isAccount(owner) && Number.isSafeInteger(response.balance)) publishQueryBalance(response, owner);
       if (!currentTarget()) return;
-      if (Number.isSafeInteger(response.charged) && Number.isSafeInteger(response.refunded) && response.reason !== 'query_in_progress') {
+      if (Number.isSafeInteger(response.charged) && Number.isSafeInteger(response.refunded) && responseReason !== 'query_in_progress') {
         this.billing = Math.max(0, response.charged - response.refunded);
       }
       if (response.ok && row && STOCK_STATES.includes(row.status)
@@ -435,16 +440,17 @@ Page(require('../../utils/language').page('markets', {
         this.snapshot = { status: row.status, observedAt: row.observedAt,
           requiresAccountAccess: !site.enabled && response.replayed !== true };
       } else {
-        this.queryError = messageKey(response.reason || (row && row.reason));
-        if (response.reason === 'new_product_restricted') this.snapshot = null;
-        if (['market_disabled', 'new_product_restricted', 'query_cost_changed'].includes(response.reason)) await this.refresh(true);
+        this.queryError = messageKey(responseReason || rowReason);
+        if (responseReason === 'new_product_restricted') this.snapshot = null;
+        if (['market_disabled', 'new_product_restricted', 'query_cost_changed'].includes(responseReason)) await this.refresh(true);
       }
     } catch (error) {
       if (!operation.uncertain(error)) operation.finish('mq', queryId, owner, false);
       if (!currentTarget()) return;
-      this.queryError = messageKey(error && error.code);
-      if (error?.code === 'new_product_restricted') this.snapshot = null;
-      if (['query_account_changed', 'market_disabled', 'new_product_restricted', 'query_cost_changed'].includes(error && error.code)) await this.refresh(true);
+      const errCode = reasonCode(error && error.code);
+      this.queryError = messageKey(errCode);
+      if (errCode === 'new_product_restricted') this.snapshot = null;
+      if (['query_account_changed', 'market_disabled', 'new_product_restricted', 'query_cost_changed'].includes(errCode)) await this.refresh(true);
     } finally {
       if (this.queryToken === token) this.queryToken = null;
       this.paint();

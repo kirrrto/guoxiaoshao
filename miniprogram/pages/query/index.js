@@ -2,7 +2,7 @@ const languageUI = require('../../utils/language');
 const navigation = require('../../utils/navigation');
 const { canQuery, canMonitor } = require('../../utils/product-capabilities');
 const { call, newId, showError, toast } = require('../../utils/api');
-const { getBootstrap, getCatalog, invalidateBootstrap, currentQuotaOwner, quotaAccountMatches, subscribeCatalog, getFollows, publishQuota, currentQuota, subscribeQuota, publishQueryBalance } = require('../../utils/store');
+const { bootstrapNow, syncServerClock, observeServerTime, peekFreshBootstrap, getBootstrap, getCatalog, invalidateBootstrap, currentQuotaOwner, quotaAccountMatches, subscribeCatalog, getFollows, publishQuota, currentQuota, subscribeQuota, publishQueryBalance } = require('../../utils/store');
 const fmt = require('../../utils/format');
 const { storeLabel, storeLabelWithCity } = require('../../utils/store-label');
 const { localKey } = require('../../utils/local-key');
@@ -12,16 +12,18 @@ const { startProgress, stopProgress } = require('../../utils/request-progress');
 const { syncTabBar, switchToTab, releaseTabBar } = require('../../utils/tab-bar');
 const { shareAppMessage, shareTimeline, readSharedSelection } = require('../../utils/share');
 const { hasActiveStockTarget, monitorPollDelay } = require('../../utils/poll');
-const { topUpReminderCredit, buildConsentReport, openSubscribeSettings } = require('../../utils/reminder-credits');
 const { resolveQueryNotice, noticeUnreadCount, nextNoticeChangeAt } = require('../../utils/query-notice');
 const { confirmTap } = require('../../utils/haptic');
 const { productImageFit, withImageFit, productThumbnailUrl } = require('../../utils/product-image-fit');
 const { availableStoreChoices } = require('../../utils/observation-insights');
-const alternatives = require('../../utils/query-alternatives');
 const { resultNextAction, targetEvidence, targetSignature } = require('../../utils/result-next-action');
 const { canOfferLiveChoices } = require('../../utils/observation-insights');
-const { createCheckoutContext } = require('../../utils/checkout-context');
-const conversion = require('../../utils/conversion-events');
+
+let _reminderCredits, _alternatives, _checkoutContext, _conversion;
+const reminderCredits = () => _reminderCredits || (_reminderCredits = require('../../utils/reminder-credits'));
+const alternativesMod = () => _alternatives || (_alternatives = require('../../utils/query-alternatives'));
+const checkoutContextMod = () => _checkoutContext || (_checkoutContext = require('../../utils/checkout-context'));
+const conversionMod = () => _conversion || (_conversion = require('../../utils/conversion-events'));
 
 const SELECTION_KEY = 'gxs_query_selection_v1';
 const RESULT_KEY = 'gxs_query_result_v1';
@@ -80,24 +82,13 @@ function selectionNeedsReview(selection, valid) {
   return Boolean(selection && (selection.partNumber || selection.storeNumbers && selection.storeNumbers.length) && !valid);
 }
 
-function presentItemReason(reason) {
-  const code = typeof reason === 'string' ? reason.trim()
-    : reason && typeof reason === 'object' && typeof reason.code === 'string' ? reason.code.trim() : '';
-  if (!code) return '';
-  const mapped = fmt.reasonText(code);
-  if (mapped && mapped !== code) return mapped;
-  if (code === 'transport_error') return '查询超时';
-  return '';
-}
-
-function presentResults(response, catalog) {
-  const now = Date.now();
+function presentResults(response, catalog, now = Date.now()) {
   return (response.results || []).map(r => {
     const store = catalog && catalog.storeByNumber[r.storeNumber];
     const observation = fmt.stockObservation(r, now);
     return {
       ...r,
-      reason: presentItemReason(r.reason),
+      reason: r.reason === undefined ? undefined : fmt.reasonCode(r.reason),
       storeName: storeLabel(r.storeNumber, r.storeName || (store && store.name)),
       city: store ? store.city : '',
       ...observation,
@@ -108,31 +99,29 @@ function presentResults(response, catalog) {
 }
 
 function queryNotice(response) {
-  const dailyBudget = response.reason === 'upstream_budget_limited' && response.budgetScope === 'daily';
+  const reasonCode = fmt.reasonCode(response.reason);
+  const dailyBudget = reasonCode === 'upstream_budget_limited' && response.budgetScope === 'daily';
   const retryHint = dailyBudget ? ' 预计北京时间次日 00:00 可重试。' : response.retryAfterMs > 0
     ? ` 预计约 ${response.retryAfterMs >= 60000 ? Math.ceil(response.retryAfterMs / 60000) + ' 分钟' : Math.ceil(response.retryAfterMs / 1000) + ' 秒'}后可重试。` : '';
   if (!response.ok) {
-    if (response.reason === 'query_cost_changed') return '查询费用已变化，本次未扣次，请刷新账户后重新确认。';
-    const mapped = fmt.reasonText(response.reason);
+    if (reasonCode === 'query_cost_changed') return '查询费用已变化，本次未扣次，请刷新账户后重新确认。';
+    const mapped = fmt.reasonText(reasonCode);
     const reason = dailyBudget ? '今日实时查询暂时不可用，本次未扣次。'
-      : mapped && mapped !== response.reason ? mapped : '本次查询未完成，请稍后重试。';
+      : mapped && mapped !== reasonCode ? mapped : '本次查询未完成，请稍后重试。';
     return reason + retryHint;
   }
-  const partial = response.partial ? '部分门店暂未查询成功，请查看各店状态。' : '';
-  const shared = response.sharedResult ? (response.allShared ? '已展示最近核实的结果，采集时间见各门店。' : '部分门店复用近期核实结果，采集时间见各门店。') : '';
-  return partial || shared ? partial + shared + (response.partial ? retryHint : '') : null;
+  return response.partial ? '部分门店暂未查询成功，请查看各店状态。' + retryHint : null;
 }
 
 function queryFailureNotice(error) {
   if (error && ['query_account_changed', 'query_recovery_unavailable', 'query_recovery_missing', 'query_recovery_account', 'query_cost_changed'].includes(error.code)) return error.message;
   if (error && error.code === 'offline') return '网络已断开，联网后可重试；上次结果保留。';
   if (operation.uncertain(error)) return '本次结果尚未确认。再次查询相同目标会恢复原请求，不重复扣次。';
-  const code = error && error.code, mapped = fmt.reasonText(code);
+  const code = fmt.reasonCode(error && error.code), mapped = fmt.reasonText(code);
   return mapped && mapped !== code ? mapped : '本次查询未完成，请稍后重试。';
 }
 
-function presentFollowTargets(follows) {
-  const now = Date.now();
+function presentFollowTargets(follows, now = Date.now()) {
   return follows
     .filter(f => f.status === 'active')
     .reduce((targets, f) => targets.concat(f.stores.filter(s => !s.limitPaused).map(s => {
@@ -232,7 +221,13 @@ Page(require('../../utils/language').page('query', {
     // Keeping it out of the Page definition also avoids free-data cloning.
     if (!this.selection) this.selection = { partNumber: null, product: null, storeNumbers: [], stores: [] };
     this.loadingBoot = true;
-    this.beginAccountVerification();
+    const initialBoot = peekFreshBootstrap();
+    if (initialBoot) {
+      this.accountVerificationPending = false;
+      this.stopFollowPolling();
+    } else {
+      this.beginAccountVerification();
+    }
     const shared = readSharedSelection(options);
     if (shared) this.queueSharedTarget(shared);
     this.consumePendingSharedTarget();
@@ -251,7 +246,7 @@ Page(require('../../utils/language').page('query', {
       this.catalog = catalog;
       const selection = savedSelection(pickerValue, catalog);
       const restored = selectionDetails(pickerValue, catalog, 3);
-      const result = cached && cached.product ? { ...cached, product: withImageFit({ ...cached.product, ...(catalog.productByPart[cached.product.partNumber] || {}) }), results: presentResults(cached, catalog), queriedText: fmt.fmtDateTime(cached.queriedAt) } : null;
+      const result = cached && cached.product ? { ...cached, product: withImageFit({ ...cached.product, ...(catalog.productByPart[cached.product.partNumber] || {}) }), results: presentResults(cached, catalog, this.snapshotNow()), queriedText: fmt.fmtDateTime(cached.queriedAt) } : null;
       this.selection = selection;
       this.selectionNeedsReview = selectionNeedsReview(selection, restored.valid);
       this.setData({
@@ -268,10 +263,15 @@ Page(require('../../utils/language').page('query', {
         sharedSelection: false,
       });
       this.resolveSharedTarget();
+      if (initialBoot) this.applyBoot(initialBoot);
       try {
         const boot = await account;
         if (this.pageRetired) return;
-        this.applyBoot(boot); this.applyCatalog(await getCatalog());
+        if (boot !== initialBoot) this.applyBoot(boot);
+        const latestCatalog = await getCatalog();
+        if (latestCatalog !== this.catalog || this.data.catalogVersion !== latestCatalog.version) {
+          this.applyCatalog(latestCatalog);
+        }
       }
       catch (error) { if (!this.pageRetired) this.setData({ accountReady: false, accountError: '账户连接暂未完成，可以先选商品和门店，再点击重试。' }); }
       if (this.visible) this.startFollowPolling();
@@ -291,6 +291,14 @@ Page(require('../../utils/language').page('query', {
     this.visibilityEpoch = (this.visibilityEpoch || 0) + 1;
     this.consumePendingSharedTarget();
     if (!this.data.ready) return;
+    const freshBoot = peekFreshBootstrap();
+    if (freshBoot && this.accountSnapshot && freshBoot.identity && this.accountSnapshot.identity
+      && freshBoot.identity.userKey === this.accountSnapshot.identity.userKey) {
+      this.applyBoot(freshBoot);
+      getCatalog();
+      this.startFollowPolling({ skipInitialActions: true });
+      return;
+    }
     this.beginAccountVerification();
     this.refreshQuerySnapshot();
     try {
@@ -362,24 +370,35 @@ Page(require('../../utils/language').page('query', {
     if (this.data.ready && !this.data.accountReady) return this.onRetryAccount();
   },
 
+  snapshotNow() {
+    const verified = this.verifiedAccount();
+    if (verified) return bootstrapNow(verified);
+    const owner = this.querySnapshotOwner;
+    const cached = this.accountSnapshot || getApp().globalData.bootstrap;
+    return owner && cached && cached.identity && cached.identity.userKey === owner ? bootstrapNow(cached) : Date.now();
+  },
+
   refreshQuerySnapshot({ refreshActions = true } = {}) {
     // Re-evaluate a saved observation locally. Reading it must never perform
     // another charged query or replace its original observation timestamp.
+    let rows = null;
     if (this.querySnapshot && this.data.result) {
-      const rows = presentResults(this.querySnapshot, this.catalog);
+      rows = presentResults(this.querySnapshot, this.catalog, this.snapshotNow());
       this.setData({ 'result.results': rows });
-      this.schedulePickupExpiry(rows);
     }
-    if (!refreshActions || this.accountVerificationPending) return;
-    this.refreshStoreChoices();
-    this.refreshJourney();
+    if (refreshActions && !this.accountVerificationPending) {
+      this.refreshStoreChoices();
+      this.refreshJourney();
+    }
+    if (rows) this.schedulePickupExpiry(rows);
   },
 
   schedulePickupExpiry(rows) {
     clearTimeout(this.pickupExpiryTimer);
-    const next = fmt.pickupExpiry(rows);
+    const altExpires = this.data.alternativeCanRead && this.querySnapshot ? Date.parse(this.querySnapshot.alternativesExpiresAt) + 1 : Infinity;
+    const next = Math.min(fmt.pickupExpiry(rows), Number.isFinite(altExpires) ? altExpires : Infinity);
     if (this.visible && !this.pageRetired && Number.isFinite(next)) {
-      this.pickupExpiryTimer = setTimeout(() => this.refreshQuerySnapshot(), Math.max(1, next - Date.now()));
+      this.pickupExpiryTimer = setTimeout(() => this.refreshQuerySnapshot(), Math.min(2147483647, Math.max(1, next - this.snapshotNow())));
     }
   },
 
@@ -407,7 +426,7 @@ Page(require('../../utils/language').page('query', {
     const product = this.catalog && this.catalog.productByPart[snapshot.product.partNumber];
     if (!canQuery(product)) return { restricted: true, notice: '该商品尚未开放取货查询，请核对当前配置。' };
     if (this.querySnapshotPermissionDenied || snapshot.latestRestricted || (snapshot.results || []).some(row => row.restricted)) return { restricted: true, notice: '此结果的访问权限待确认，请重新查询；受限的旧观测暂不展示。' };
-    if (!canOfferLiveChoices(product, account, Date.now())) return { restricted: true, notice: '当前账户暂不可查看此配置的实时库存，可改选其他配置或核对会员权益。' };
+    if (!canOfferLiveChoices(product, account, bootstrapNow(account))) return { restricted: true, notice: '当前账户暂不可查看此配置的实时库存，可改选其他配置或核对会员权益。' };
     return { restricted: false, notice: '' };
   },
 
@@ -428,12 +447,12 @@ Page(require('../../utils/language').page('query', {
         if (this.data.followTargets.length) this.setData({ followTargets: [] });
         return;
       }
-      if (this.followSnapshot) this.setData({ followTargets: presentFollowTargets(this.followSnapshot) });
+      if (this.followSnapshot) this.setData({ followTargets: presentFollowTargets(this.followSnapshot, bootstrapNow(this.verifiedAccount())) });
       try {
         const data = await getFollows();
         if (this.visible && epoch === this.followEpoch) {
           this.followSnapshot = data.follows;
-          this.setData({ followTargets: presentFollowTargets(data.follows) });
+          this.setData({ followTargets: presentFollowTargets(data.follows, bootstrapNow(this.verifiedAccount())) });
           if (!hasActiveStockTarget(data.follows)) return;
         }
       } catch (e) { /* Keep the last task label; live status is shown on the follow page. */ }
@@ -478,10 +497,11 @@ Page(require('../../utils/language').page('query', {
     }
     this.accountVerificationPending = false;
     this.accountSnapshot = boot;
+    syncServerClock(boot);
     this.features = boot.features || {};
     // Collector state only drives polling cadence and next-action logic; the page does not render it.
     this.collector = { ...boot.collector, ...fmt.collectorMeta(boot.collector && boot.collector.state) };
-    this.alternativeAccount = { membership: boot.membership, newProductWindows: boot.newProductWindows, limits: boot.limits };
+    this.alternativeAccount = { identity: boot.identity, membership: boot.membership, newProductWindows: boot.newProductWindows, limits: boot.limits };
     const maxStores = boot.limits ? boot.limits.queryMaxStores : 3;
     const summary = this.selectionView(this.selection, maxStores);
     const membershipRestoresAccess = boot.membership.active
@@ -491,9 +511,6 @@ Page(require('../../utils/language').page('query', {
       ...summary,
       accountReady: true,
       accountError: null,
-      liveResultRestricted: true,
-      nextAction: null,
-      evidenceCard: null,
       ...(membershipRestoresAccess ? { restriction: null, queryFailureMessage: '', restrictionReason: null } : {}),
       boot: {
         member: boot.membership.active, isTester: boot.membership.isTester === true,
@@ -507,6 +524,7 @@ Page(require('../../utils/language').page('query', {
       },
     });
     this.updateQueryNotices();
+    this.refreshQuerySnapshot({ refreshActions: false });
     this.refreshStoreChoices();
     this.refreshJourney();
   },
@@ -514,7 +532,7 @@ Page(require('../../utils/language').page('query', {
   updateQueryNotices() {
     clearTimeout(this.noticeTimer);
     if (!this.accountSnapshot || this.pageRetired) return;
-    const now = Date.now();
+    const now = bootstrapNow(this.accountSnapshot);
     this.setData({
       queryNotice: this.buildQueryNotice(this.accountSnapshot),
       noticeDot: noticeUnreadCount(this.accountSnapshot, now) > 0,
@@ -532,7 +550,7 @@ Page(require('../../utils/language').page('query', {
 
   buildQueryNotice(boot) {
     const noticeBoot = boot || this.accountSnapshot || {};
-    const consent = buildConsentReport({
+    const consent = reminderCredits().buildConsentReport({
       restockId: noticeBoot.notifications && noticeBoot.notifications.templateIds && noticeBoot.notifications.templateIds.restock,
       soldoutId: noticeBoot.notifications && noticeBoot.notifications.templateIds && noticeBoot.notifications.templateIds.soldout,
     });
@@ -545,7 +563,7 @@ Page(require('../../utils/language').page('query', {
   },
 
   onOpenSubscribeSetting() {
-    openSubscribeSettings(() => {
+    reminderCredits().openSubscribeSettings(() => {
       if (this.pageRetired) return;
       this.setData({ queryNotice: this.buildQueryNotice(this.accountSnapshot) });
     });
@@ -567,11 +585,12 @@ Page(require('../../utils/language').page('query', {
   refreshJourney() {
     if (this.pageRetired) return;
     const flags = this.features || {}, account = this.verifiedAccount();
+    const now = bootstrapNow(account);
     const product = this.catalog && this.selection && this.catalog.productByPart[this.selection.partNumber];
     const restricted = Boolean(flags.resultNextAction && canQuery(product) && account && !account.membership.active
-      && Array.isArray(account.newProductWindows) && !canOfferLiveChoices(product, account, Date.now()));
+      && Array.isArray(account.newProductWindows) && !canOfferLiveChoices(product, account, now));
     const state = { snapshot: this.querySnapshot && this.lastQueryUncertain ? { ...this.querySnapshot, ok: false } : this.querySnapshot,
-      account, collector: this.collector, catalog: this.catalog };
+      account, collector: this.collector, catalog: this.catalog, now };
     const access = this.resultAccess();
     const next = flags.resultNextAction ? resultNextAction(state) : null;
     const resultProduct = this.data.result && this.data.result.product;
@@ -582,12 +601,12 @@ Page(require('../../utils/language').page('query', {
     }
     this.setData({ nextAction: next && (!access.restricted || next.knownCount === 0 && ['offer', 'account', 'edit'].includes(next.action)) ? next : null,
       resultSupportsFollow: canMonitor(resultProduct && this.catalog && this.catalog.productByPart[resultProduct.partNumber]),
-      evidenceCard: flags.targetEvidence && !access.restricted ? targetEvidence(this.querySnapshot, account, this.catalog) : null,
+      evidenceCard: flags.targetEvidence && !access.restricted ? targetEvidence(this.querySnapshot, account, this.catalog, now) : null,
       contextualCheckout: Boolean(flags.contextualCheckout), selectionRestricted: restricted, liveResultRestricted: access.restricted, resultAccessNotice: access.notice, resumeSetup });
   },
 
   checkoutStore() {
-    if (!this.checkoutContext) this.checkoutContext = createCheckoutContext({ wx });
+    if (!this.checkoutContext) this.checkoutContext = checkoutContextMod().createCheckoutContext({ wx });
     return this.checkoutContext;
   },
 
@@ -615,7 +634,8 @@ Page(require('../../utils/language').page('query', {
 
   refreshStoreChoices() {
     if (this.pageRetired) return;
-    const choices = this.data.resultIsCache || this.resultAccess().restricted ? [] : availableStoreChoices(this.querySnapshot, this.catalog, this.verifiedAccount());
+    const account = this.verifiedAccount();
+    const choices = this.data.resultIsCache || this.resultAccess().restricted ? [] : availableStoreChoices(this.querySnapshot, this.catalog, account, bootstrapNow(account));
     const accepted = (this.data.acceptedStoreNumbers || []).filter(number => choices.some(item => item.storeNumber === number));
     this.setData({ storeChoices: choices.map(item => ({ ...item, selected: accepted.includes(item.storeNumber) })), acceptedStoreNumbers: accepted });
     this.refreshAlternativeChoices();
@@ -623,8 +643,8 @@ Page(require('../../utils/language').page('query', {
 
   refreshAlternativeChoices() {
     if (this.pageRetired) return;
-    const account = this.verifiedAccount();
-    const choices = alternatives.options(this.querySnapshot, this.catalog, account);
+    const account = this.verifiedAccount(), now = bootstrapNow(account);
+    const choices = alternativesMod().options(this.querySnapshot, this.catalog, account, now);
     const choiceKey = this.querySnapshot && `${this.querySnapshot.queryId || this.querySnapshot.queriedAt || ''}|${this.querySnapshot.product && this.querySnapshot.product.partNumber}`;
     if (choices.colors.length && this.alternativeChoiceKey !== choiceKey) {
       this.alternativeChoiceKey = choiceKey;
@@ -646,7 +666,7 @@ Page(require('../../utils/language').page('query', {
       alternativeParts: parts, alternativeStores: stores, alternativeExpiresText: choices.expiresText,
       alternativeCanRead: canRead, alternativeSelectedColors: selectedColors,
       alternativeSelectionSummary: parts.length ? `${selectedColors.map(item => item.label).join('、')} · ${stores.length} 家门店` : `先选可接受的颜色 · 已选 ${stores.length} 家门店`,
-      alternativeMatches: this.alternativeResponse && canRead ? alternatives.matches(this.alternativeResponse, this.querySnapshot, this.catalog, account) : [] });
+      alternativeMatches: this.alternativeResponse && canRead ? alternativesMod().matches(this.alternativeResponse, this.querySnapshot, this.catalog, account, now) : [] });
   },
 
   onAlternativeCityChange(e) {
@@ -681,9 +701,11 @@ Page(require('../../utils/language').page('query', {
     const accountEpoch = this.accountEpoch || 0;
     const payload = { queryId, partNumbers: this.data.alternativeParts.slice(), storeNumbers: this.data.alternativeStores.slice() };
     this.setData({ alternativeLoading: true, alternativeError: '', alternativePreparedNotice: '' });
+    const readStartedAt = Date.now();
     try {
       const response = await call('query.alternatives', payload);
       if (this.pageRetired || accountEpoch !== (this.accountEpoch || 0) || this.querySnapshot.queryId !== queryId) return;
+      observeServerTime(this.accountSnapshot && this.accountSnapshot.identity && this.accountSnapshot.identity.userKey, response && response.readAt, Date.now(), readStartedAt);
       this.alternativeResponse = response;
       this.setData({ alternativeRead: true });
       this.refreshAlternativeChoices();
@@ -707,7 +729,7 @@ Page(require('../../utils/language').page('query', {
     this.setData({ alternativeQueryPart: partNumber, alternativeQueryNote: '' });
     // This button is the explicit charged query gesture; checking boxes and
     // reading saved observations never enter this path.
-    topUpReminderCredit();
+    reminderCredits().topUpReminderCredit();
     try {
       await this.performQuery(selection);
       if (!this.pageRetired && this.data.restriction) this.setData({ alternativeQueryNote: this.data.restriction });
@@ -723,12 +745,15 @@ Page(require('../../utils/language').page('query', {
     const queryId = this.querySnapshot.queryId, interaction = this.selectionInteractionEpoch || 0;
     const accountEpoch = this.accountEpoch || 0;
     this.setData({ alternativeLoading: true, alternativeError: '', alternativePreparedNotice: '' });
+    const readStartedAt = Date.now();
     try {
       // This explicit tap checks saved observations again. It never samples or
       // debits, and cannot silently convert a stale match into a paid query.
       const response = await call('query.alternatives', { queryId, partNumbers: [row.partNumber], storeNumbers: [row.storeNumber] });
       if (this.pageRetired || !this.visible || accountEpoch !== (this.accountEpoch || 0) || this.resultAccess().restricted || this.data.querying || this.data.signing || this.data.sheetVisible || this.querySnapshot.queryId !== queryId || interaction !== (this.selectionInteractionEpoch || 0)) return;
-      const match = alternatives.matches(response, this.querySnapshot, this.catalog, this.alternativeAccount).find(item => item.key === row.key);
+      const account = this.verifiedAccount();
+      observeServerTime(this.accountSnapshot && this.accountSnapshot.identity && this.accountSnapshot.identity.userKey, response && response.readAt, Date.now(), readStartedAt);
+      const match = alternativesMod().matches(response, this.querySnapshot, this.catalog, account || this.alternativeAccount, bootstrapNow(account)).find(item => item.key === row.key);
       if (!match) { this.alternativeResponse = null; this.refreshAlternativeChoices(); return toast('这条观测已过期或发生变化，请重新确认'); }
       const product = this.catalog.productByPart[row.partNumber], store = this.catalog.storeByNumber[row.storeNumber];
       this.onPickerChange({ detail: { partNumber: row.partNumber, product, storeNumbers: [row.storeNumber], stores: [store] } });
@@ -755,7 +780,8 @@ Page(require('../../utils/language').page('query', {
   onUseAcceptableStores() {
     if (this.pageRetired || this.data.querying || this.data.signing || this.data.sheetVisible) return;
     const accepted = this.data.acceptedStoreNumbers.slice();
-    const choices = availableStoreChoices(this.querySnapshot, this.catalog, this.alternativeAccount);
+    const account = this.verifiedAccount();
+    const choices = availableStoreChoices(this.querySnapshot, this.catalog, account || this.alternativeAccount, bootstrapNow(account));
     if (!accepted.length) return toast('请先勾选你能接受的门店');
     if (accepted.length > (this.data.boot && this.data.boot.maxStores || 3)) return toast('门店数量超出当前上限，请重新勾选');
     if (this.data.resultIsCache || accepted.some(number => !choices.some(item => item.storeNumber === number))) {
@@ -960,7 +986,7 @@ Page(require('../../utils/language').page('query', {
     this.onSelectionInteraction();
     this.draftSelection = null;
     this.setData({ ...patch, sheetVisible: false, draftValue: null, draftDirty: false });
-    conversion.track('target_committed', { partNumber: selection.partNumber, storeNumbers: selection.storeNumbers.slice(), entryPoint: 'query_selection' });
+    conversionMod().track('target_committed', { partNumber: selection.partNumber, storeNumbers: selection.storeNumbers.slice(), entryPoint: 'query_selection' });
   },
 
 
@@ -1004,7 +1030,7 @@ Page(require('../../utils/language').page('query', {
       return toast(this.data.selectionNotice || '请先修改并核对已保存的配置与门店');
     }
     // Must run inside the tap, before any await (WeChat gesture rule).
-    topUpReminderCredit();
+    reminderCredits().topUpReminderCredit();
     return this.performQuery(selection);
   },
 
@@ -1012,7 +1038,7 @@ Page(require('../../utils/language').page('query', {
     if (this.pageRetired || this.accountVerificationPending || this.data.signing || this.data.querying || this.data.sheetVisible) return;
     const result = this.data.result;
     if (!result) return;
-    topUpReminderCredit();
+    reminderCredits().topUpReminderCredit();
     return this.performQuery({ partNumber: result.product.partNumber, product: result.product, storeNumbers: result.results.map(r => r.storeNumber) });
   },
 
@@ -1047,10 +1073,12 @@ Page(require('../../utils/language').page('query', {
       if (verify && !recovery) return;
       const pending = !recovery && operation.beginQuery('q', payload, accountUserKey, boot.member ? 0 : boot.queryCost);
       queryId = recovery ? recovery.queryId : pending.id;
+      const queryStartedAt = Date.now();
       const response = recovery ? await call('query.resumeLegacy', recovery)
         : await call('query.pickup', { queryId, ...payload, maxCost: pending.maxCost, ...(accountUserKey ? { expectedUserKey: accountUserKey } : {}) });
       if (accountEpoch !== (this.accountEpoch || 0)) return;
-      if (response.reason === 'query_in_progress') {
+      const responseReason = fmt.reasonCode(response.reason);
+      if (responseReason === 'query_in_progress') {
         if (!this.pageRetired) {
           const message = '原查询仍在处理中，请稍后重试；重试不会重复扣次。';
           this.setData({ restriction: message, queryFailureMessage: message });
@@ -1060,25 +1088,30 @@ Page(require('../../utils/language').page('query', {
       operation.finish('q', queryId, accountUserKey, response.ok || !!response.results);
       if (invalidateBootstrap(accountUserKey) === false) return;
       const quota = publishQueryBalance(response, accountUserKey);
-      if (quota.needsRefresh) getBootstrap({ force: true }).then(boot => this.applyBoot(boot)).catch(() => {});
+      if (quota.needsRefresh || (response.ok && this.data.queryNotice && this.data.queryNotice.source === 'collector')) {
+        getBootstrap({ force: true }).then(boot => this.applyBoot(boot)).catch(() => {});
+      }
       if (this.pageRetired) return;
       const balancePatch = quota.balance === null ? {} : { 'boot.balance': quota.balance };
       if (response.ok === false && !response.results) {
         this.lastQueryUncertain = true;
-        if (response.reason === 'new_product_restricted' && this.querySnapshot && this.querySnapshot.product.partNumber === selection.partNumber) this.querySnapshotPermissionDenied = true;
+        if (responseReason === 'new_product_restricted' && this.querySnapshot && this.querySnapshot.product.partNumber === selection.partNumber) this.querySnapshotPermissionDenied = true;
         const sameTarget = targetKey(selection) === targetKey(this.selection);
         const message = (sameTarget ? '' : '上次查询：') + queryNotice(response);
         this.setData({ restriction: message, queryFailureMessage: message,
-          restrictionReason: sameTarget ? response.reason : null, ...balancePatch });
+          restrictionReason: sameTarget ? responseReason : null, ...balancePatch });
         this.refreshJourney();
-        if (response.reason === 'query_cost_changed' || boot.member && ['insufficient_credits', 'new_product_restricted'].includes(response.reason)) {
+        if (responseReason === 'query_cost_changed' || boot.member && ['insufficient_credits', 'new_product_restricted'].includes(responseReason)) {
           try { this.applyBoot(await getBootstrap({ force: true })); } catch (error) { /* keep the confirmed denial until the account reconnects */ }
         }
         return;
       }
+      if (response.replayed !== true) {
+        observeServerTime(accountUserKey, response.finishedAt || response.queriedAt, Date.now(), queryStartedAt);
+      }
       const catalog = this.catalog;
       const product = withImageFit({ ...(selection.product || {}), ...(response.product || {}), ...((catalog.productByPart || {})[response.product ? response.product.partNumber : selection.partNumber] || {}) });
-      const result = { ...response, product, results: presentResults(response, catalog), queriedText: fmt.fmtDateTime(response.queriedAt) };
+      const result = { ...response, product, results: presentResults(response, catalog, bootstrapNow(this.verifiedAccount() || this.accountSnapshot)), queriedText: fmt.fmtDateTime(response.queriedAt) };
       this.querySnapshot = response;
       this.querySnapshotOwner = accountUserKey || null;
       this.querySnapshotNeedsRequery = false;
@@ -1151,7 +1184,7 @@ Page(require('../../utils/language').page('query', {
       const entryPoint = resultTarget === targetSignature(target) ? 'query_result' : 'query_selection';
       const saved = this.checkoutStore().save(this.accountSnapshot.identity, target, this.catalog, { entryPoint });
       if (!saved.ok) return toast('选择未能保存，请核对配置并重试');
-      conversion.track('target_committed', { partNumber: target.partNumber, storeNumbers: target.storeNumbers.slice(), entryPoint });
+      conversionMod().track('target_committed', { partNumber: target.partNumber, storeNumbers: target.storeNumbers.slice(), entryPoint });
       const app = getApp();
       if (boot.member) {
         app.globalData.pendingFollow = { partNumber: target.partNumber, storeNumbers: target.storeNumbers.slice(), checkoutRevision: saved.context.revision, checkoutSignature: saved.context.targetSignature };

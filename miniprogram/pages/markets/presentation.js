@@ -1,5 +1,5 @@
 const { zoneOffsetHours, storeFreeQueryStartsAt } = require('../../utils/market-catalog');
-const { observation } = require('../../utils/format');
+const { observation, reasonCode } = require('../../utils/format');
 const { regionalProductThumbnail } = require('../../utils/product-image-fit');
 const { compareCapacities } = require('../../utils/catalog-order');
 
@@ -61,7 +61,7 @@ const ERROR_KEYS = {
   market_disabled: 'closed', unknown_action: 'unavailableVersion', unknown_market: 'invalid', invalid_market_target: 'invalid',
   query_in_progress: 'waiting', insufficient_credits: 'credits', new_product_restricted: 'restricted',
   query_account_changed: 'sessionChanged', query_cost_changed: 'costChanged', offline: 'offline',
-  upstream_budget_limited: 'busy', upstream_paused: 'busy', query_rate_limited: 'busy', query_concurrency_limited: 'busy',
+  upstream_budget_limited: 'busy', upstream_paused: 'busy', query_refresh_pending: 'busy', query_rate_limited: 'busy', query_concurrency_limited: 'busy',
   call_failed: 'receiptUnknown', cloud_init_failed: 'receiptUnknown', internal_error: 'receiptUnknown', bad_response: 'receiptUnknown',
 };
 
@@ -193,7 +193,10 @@ function productChoices(products, product, lang = 'zh-CN') {
     capacities: [...capacities.values()].sort((a,b) => compareCapacities(a.label,b.label)), variants };
 }
 
-function messageKey(reason) { return ERROR_KEYS[reason] || 'unavailableService'; }
+function messageKey(reason) {
+  const code = reasonCode(reason);
+  return (code && ERROR_KEYS[code]) || 'unavailableService';
+}
 
 // An unknown zone gets an explicit UTC timestamp rather than the device's time under a store label.
 function localTime(iso, timeZone) {
@@ -209,7 +212,7 @@ function receiptView(snapshot, store, lang, now = Date.now(), previousOnly = fal
   const { status, observedAt } = snapshot;
   const c = COPY[lang];
   const previous = previousOnly || snapshot.supersededByFailure || observation(observedAt, now, leadMs).stale;
-  return { status: c[status], tone: previous ? 'muted' : status === 'available' ? 'ok' : status === 'pending' ? 'warn' : 'muted',
+  return { status: c[status] || c.unknown, tone: previous ? 'muted' : status === 'available' ? 'ok' : status === 'pending' ? 'warn' : 'muted',
     time: localTime(observedAt, store.timeZone), timeLabel: previous ? c.previous : c.current,
     previous, store: store.label };
 }

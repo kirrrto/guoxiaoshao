@@ -136,3 +136,25 @@ test('a live maintenance row surfaces above an ordinary banner and yields to a c
   assert.equal(resolveQueryNotice({...payload, announcement: { kind: 'warn', text: '优先告警' }}).text, '优先告警');
   assert.equal(resolveQueryNotice({...payload, notices: [general, expired]}).source, 'consent');
 });
+
+test('background collector throttled cooldown does not raise a false query-API alarm when foreground query upstream is healthy', () => {
+  assert.equal(
+    resolveQueryNotice({ announcement: null, now: NOW, collector: { state: 'throttled', queryUpstreamState: 'healthy' } }),
+    null,
+  );
+  const foregroundFault = resolveQueryNotice({
+    announcement: null,
+    now: NOW,
+    collector: { state: 'running', queryUpstreamState: 'throttled' },
+  });
+  assert.equal(foregroundFault.source, 'collector');
+  assert.match(foregroundFault.text, /取货接口状态异常/);
+
+  const legacyFault = resolveQueryNotice({
+    announcement: null,
+    now: NOW,
+    collector: { state: 'throttled' },
+  });
+  assert.equal(legacyFault.source, 'collector');
+  assert.match(legacyFault.text, /取货接口状态异常/);
+});

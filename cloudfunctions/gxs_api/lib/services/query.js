@@ -35,6 +35,28 @@ async function mapLimit(items, concurrency, fn) {
   }));
   return result;
 }
+function normalizeReasonCode(reason, fallback = 'upstream_unavailable') {
+  if (reason == null) return fallback;
+  if (typeof reason === 'string') {
+    const trimmed = reason.trim();
+    return trimmed && trimmed !== '[object Object]' ? trimmed : fallback;
+  }
+  if (typeof reason === 'object') {
+    const raw = typeof reason.code === 'string' ? reason.code.trim()
+      : typeof reason.reason === 'string' ? reason.reason.trim() : '';
+    return raw && raw !== '[object Object]' ? raw : fallback;
+  }
+  return fallback;
+}
+
+function normalizeResultReason(reason) {
+  if (reason == null) return null;
+  const code = normalizeReasonCode(reason, 'upstream_unavailable');
+  const message = reason && typeof reason === 'object' && typeof reason.message === 'string' && reason.message.trim()
+    ? reason.message.trim() : null;
+  return { code, message };
+}
+
 function presentResult({ observation, latest, events, outcome, reused }, nowMs) {
   // Corrupt future timestamps cannot overrule a real response obtained now.
   const validLatest = latest && Number.isFinite(Date.parse(latest.observedAt)) && Date.parse(latest.observedAt) <= nowMs;
@@ -45,7 +67,7 @@ function presentResult({ observation, latest, events, outcome, reused }, nowMs) 
     storeNumber: observation.storeNumber, storeName: observation.storeName || (latest && latest.storeName) || null,
     partNumber: observation.partNumber, status: current.status, quote: current.quote,
     productTitle: observation.productTitle || (latest && latest.productTitle) || null,
-    observedAt: current.observedAt, reason: current.reason, statusSince: validLatest ? latest.statusSince : null,
+    observedAt: current.observedAt, reason: normalizeResultReason(current.reason), statusSince: validLatest ? latest.statusSince : null,
     superseded: Boolean(superseded),
     reused: Boolean(reused || (superseded && current.status !== 'unknown')),
     events: events.map(e => ({ type: e.type, detectedAt: e.detectedAt })),
@@ -187,7 +209,7 @@ async function executePickup(ctx, { user, product, queryId, partNumber, storeNum
   const begun = await ctx.repo.beginQuery({ record: { _id: recordId, userKey: user._id, queryId, ...scope, partNumber, storeNumbers }, product, config: ctx.config, ownerId, nowIso: market ? ctx.clock().toISOString() : ctx.nowIso, clock: market ? ctx.clock : undefined, existingOnly, maxCost, preview });
   if (begun.replayed) return { ...begun.record.response, balance: begun.balance, quotaRevision: begun.quotaRevision, replayed: true };
   if (begun.busy) return { ok: false, reason: 'query_in_progress', queryId, retryAfterMs: begun.retryAfterMs, balance: begun.balance, quotaRevision: begun.quotaRevision };
-  if (begun.denied) return { ok: false, reason: begun.denied.reason, retryAfterMs: begun.denied.retryAfterMs || null, restrictionEndsAt: begun.denied.restrictionEndsAt || null, cost: begun.denied.cost, balance: begun.balance, quotaRevision: begun.quotaRevision };
+  if (begun.denied) return { ok: false, reason: normalizeReasonCode(begun.denied.reason, 'upstream_unavailable'), retryAfterMs: begun.denied.retryAfterMs || null, restrictionEndsAt: begun.denied.restrictionEndsAt || null, cost: begun.denied.cost, balance: begun.balance, quotaRevision: begun.quotaRevision };
   let response; let refund = false;
   try {
     // Keep six seconds for recording/refund even after slow admission reads.

@@ -3,6 +3,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { ApiError } = require('../errors');
 const { membershipSnapshot, limitsForPlan } = require('../rules/membership');
 const { createVirtualPaymentProvider, PaymentProtocolError } = require('./virtual-payment');
+const { attachPaymentMeta } = require('./errors');
 const { PLANS, DEFAULT_PLAN_ID, findPlan, pricedPlan, planForTerms, planIdOfOrder, snapshotTermsValid, QUOTE_TTL_MS } = require('./plans');
 
 const PROVIDER = 'wechat_virtual_payment';
@@ -38,7 +39,8 @@ function paymentProviderFor(ctx, planId = DEFAULT_PLAN_ID) {
   const local = ctx._paymentProviders && ctx._paymentProviders.get(planId);
   if (local && local.termsKey === termsKey) return local.provider;
   const expectedAppid = ctx.config.notifications.consumerAppId;
-  const useShared = ctx.paymentCacheAllowed === true && env === process.env && ctx.fetchImpl === globalThis.fetch;
+  const useShared = ctx.paymentCacheAllowed === true && env === process.env
+    && (ctx.fetchImpl === globalThis.fetch || Boolean(ctx.fetchImpl && ctx.fetchImpl.allowSharedPaymentCache === true));
   // Bounded by the three plans. Credential/config rotation replaces the cache.
   // This key contains secrets and is never exposed, persisted or logged.
   const key = useShared ? JSON.stringify([ctx.config.virtualPayment, ctx.config.memberProduct, ctx.config.memberPlans, expectedAppid, ...[
@@ -82,11 +84,19 @@ function protocolError(error) {
   if (error instanceof ApiError) return error;
   if (error instanceof PaymentProtocolError) {
     const actionable = ['payment_login_code_missing', 'payment_invalid_session', 'payment_openid_mismatch', 'payment_consumer_appid_mismatch'];
-    return new ApiError(actionable.includes(error.code) ? error.code : 'payment_check_pending',
+    const wrapped = new ApiError(actionable.includes(error.code) ? error.code : 'payment_check_pending',
       actionable.includes(error.code) ? '微信支付身份确认未完成，请重试或联系客服' : '支付结果暂未确认，请稍后查询，勿重复支付');
+    return attachPaymentMeta(wrapped, {
+      ...(error.paymentMeta && typeof error.paymentMeta === 'object' ? error.paymentMeta : {}),
+      code: error.code,
+      wechatCode: error.details && error.details.wechatCode,
+    });
   }
   // The router must not log arbitrary fetch errors with credential-bearing URLs.
-  return new ApiError('payment_check_pending', '支付结果暂未确认，请稍后查询，勿重复支付');
+  return attachPaymentMeta(
+    new ApiError('payment_check_pending', '支付结果暂未确认，请稍后查询，勿重复支付'),
+    { ...(error && error.paymentMeta && typeof error.paymentMeta === 'object' ? error.paymentMeta : {}), code: 'unexpected_error' }
+  );
 }
 
 function validateOrder(ctx, order) {
@@ -172,6 +182,7 @@ async function reconcileLocked(ctx, inputOrder, { acknowledge = true, permitUnpr
   let evidence;
   try { evidence = await provider.queryOrder({ openid: order.openid, outTradeNo: order.outTradeNo }); }
   catch (error) {
+    attachPaymentMeta(error, { operation: 'query_order' });
     await ctx.repo.updateOrder(order._id, { lastReconciledAt: nowOf(ctx).toISOString() });
     // No published official error-code contract identifies "not found". Do not
     // guess from errmsg or general server errors and reopen a paid checkout.

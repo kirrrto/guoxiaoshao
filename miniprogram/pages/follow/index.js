@@ -4,7 +4,7 @@ const { reminderPanelMethods } = require('../../utils/reminder-panel');
 const { productThumbnailUrl } = require('../../utils/product-image-fit');
 const { isRetiredMainlandProduct } = require('../../utils/retired-products');
 const { call, newId, showError, toast } = require('../../utils/api');
-const { getBootstrap, getCatalog, refreshBootstrap, invalidateBootstrap, subscribeCatalog, getFollows, invalidateFollows, subscribeSubscriptions, quotaAccountMatches } = require('../../utils/store');
+const { bootstrapNow, syncServerClock, getBootstrap, getCatalog, refreshBootstrap, invalidateBootstrap, subscribeCatalog, getFollows, invalidateFollows, subscribeSubscriptions, quotaAccountMatches } = require('../../utils/store');
 const fmt = require('../../utils/format');
 const { storeLabel, storeLabelWithCity } = require('../../utils/store-label');
 const { syncTabBar, switchToTab, releaseTabBar } = require('../../utils/tab-bar');
@@ -101,8 +101,7 @@ function presentAlert({ notification: n, latest, follow }, now = Date.now()) {
   };
 }
 
-function presentFollow(follow, boot, catalog, collector) {
-  const now = Date.now();
+function presentFollow(follow, boot, catalog, collector, now = Date.now()) {
   const status = { ...(FOLLOW_STATUS[follow.status] || { label: follow.status, cls: 'muted' }) };
   const retired = isRetiredFollow(follow);
   if (follow.status === 'paused' && ['member_expired', 'membership_expired'].includes(follow.statusReason)) status.label = '会员到期，已暂停';
@@ -422,6 +421,10 @@ Page(require('../../utils/language').page('follow', {
       nextReadText: nextAt ? fmt.fmtTime(nextAt) : '' } });
   },
 
+  pageNow() {
+    return bootstrapNow(this.accountSnapshot);
+  },
+
   stopObservationClock() {
     if (this.observationTimer) clearTimeout(this.observationTimer);
     this.observationTimer = null;
@@ -430,7 +433,7 @@ Page(require('../../utils/language').page('follow', {
 
   startObservationClock() {
     if (this.pageRetired || !this.visible || !this.data.follows.length) return;
-    const now = Date.now();
+    const now = this.pageNow();
     const expiry = Math.min(...this.data.follows.map(row => fmt.pickupExpiry(row.stores)));
     const next = Math.min(now + 30000, expiry);
     if (this.observationTimer && this.nextObservationClock <= next) return;
@@ -441,12 +444,13 @@ Page(require('../../utils/language').page('follow', {
     this.observationTimer = setTimeout(() => {
       this.observationTimer = null;
       if (this.pageRetired || !this.visible) return;
-      if (Date.now() >= expiry || !this.lastLocalPresentationAt || Date.now() - this.lastLocalPresentationAt >= 1000) {
+      const currentNow = this.pageNow();
+      if (currentNow >= expiry || !this.lastLocalPresentationAt || currentNow - this.lastLocalPresentationAt >= 1000) {
         this.refreshFollowPresentation();
-        this.lastLocalPresentationAt = Date.now();
+        this.lastLocalPresentationAt = currentNow;
       }
       this.startObservationClock();
-    }, Math.max(1, next - now));
+    }, Math.min(2147483647, Math.max(1, next - now)));
   },
 
   retireLiveRead() {
@@ -493,7 +497,7 @@ Page(require('../../utils/language').page('follow', {
     const degraded = this.liveFailures > 0;
     this.setLiveSync(degraded ? 'retrying' : 'waiting', degraded
       ? '后台记录暂未更新，保留上次结果并自动重试。'
-      : '自动读取后台记录，不消耗查询次数；库存时间见各门店。', Date.now() + delay);
+      : '自动读取后台记录，不消耗查询次数；库存时间见各门店。', this.pageNow() + delay);
     this.pollTimer = setTimeout(() => {
       this.pollTimer = null;
       if (!this.visible || this.pageRetired || epoch !== this.pollEpoch || !this.shouldPollStock()) return;
@@ -536,7 +540,7 @@ Page(require('../../utils/language').page('follow', {
     const pending = Promise.all([account, follows]).then(() => {
       if (!current()) return { ok: false, retired: true };
       this.refreshFollowPresentation();
-      this.lastLocalPresentationAt = Date.now();
+      this.lastLocalPresentationAt = this.pageNow();
       this.liveFailures = followError || accountError ? (this.liveFailures || 0) + 1 : 0;
       if (followError) this.setData({ refreshError: '后台记录暂未更新，保留上次观测；联网时会自动重试。' });
       else if (accountError) this.setData({ refreshError: ACCOUNT_REFRESH_ERROR });
@@ -582,7 +586,7 @@ Page(require('../../utils/language').page('follow', {
         }
         const targetId = data.follow && data.follow.followId;
         const matchingTarget = targetId && (!this.data.followsLoaded || this.data.follows.some(follow => follow.followId === targetId));
-        this.setData({ alert: presentAlert(data), ...(matchingTarget ? { selectedFollowId: targetId } : {}) }, () => {
+        this.setData({ alert: presentAlert(data, this.pageNow()), ...(matchingTarget ? { selectedFollowId: targetId } : {}) }, () => {
           if (!current()) return;
           const app = getApp();
           if (!app.globalData.handledAlerts.includes(eventId)) app.globalData.handledAlerts.push(eventId);
@@ -790,6 +794,7 @@ Page(require('../../utils/language').page('follow', {
         activation: null, authorizationOpen: false, authorizationFeedback: '', refreshing: false, refreshError: null, alert: null, alertBusy: false });
     }
     this.accountSnapshot = boot;
+    syncServerClock(boot);
     if (reloadDeadlines) this.loadDeadlines();
     this.features = boot.features || {};
     const notifications = boot.notifications || {};
@@ -832,10 +837,11 @@ Page(require('../../utils/language').page('follow', {
     const pending = getFollows({ force: Boolean(options.force) }).then(async data => {
       if (options.beforePresent) await options.beforePresent;
       if (this.pageRetired || this.visible === false || generation !== (this.followReadGeneration || 0)) return false;
-      const incoming = data.follows.filter(f => f.status !== 'removed').map(f => presentFollow(f, this.data.boot || {}, this.catalog, this.data.collector));
+      const now = this.pageNow();
+      const incoming = data.follows.filter(f => f.status !== 'removed').map(f => presentFollow(f, this.data.boot || {}, this.catalog, this.data.collector, now));
       const follows = retainFollowOrder(incoming, this.data.follows);
-      this.setData({ follows, otherMarketCount: data.otherMarketCount || 0, selectedFollowId: selectedFollowId(follows, this.data.selectedFollowId), followsLoaded: true, limits: data.limits, loadError: null, refreshError: null, followActionError: '', followActionId: '', refreshedText: fmt.fmtTime(Date.now()) });
-      this.lastLocalPresentationAt = Date.now();
+      this.setData({ follows, otherMarketCount: data.otherMarketCount || 0, selectedFollowId: selectedFollowId(follows, this.data.selectedFollowId), followsLoaded: true, limits: data.limits, loadError: null, refreshError: null, followActionError: '', followActionId: '', refreshedText: fmt.fmtTime(now) });
+      this.lastLocalPresentationAt = now;
       this.startObservationClock();
       this.refreshReadiness();
       this.consumePendingFocus();
@@ -855,7 +861,8 @@ Page(require('../../utils/language').page('follow', {
 
   refreshFollowPresentation() {
     if (this.pageRetired) return;
-    if (this.data.follows.length) this.setData({ follows: this.data.follows.map(f => presentFollow(f, this.data.boot || {}, this.catalog, this.data.collector)) });
+    const now = this.pageNow();
+    if (this.data.follows.length) this.setData({ follows: this.data.follows.map(f => presentFollow(f, this.data.boot || {}, this.catalog, this.data.collector, now)) });
     this.refreshReadiness();
   },
 
@@ -1105,7 +1112,7 @@ Page(require('../../utils/language').page('follow', {
       this.invalidateFollowRead();
       invalidateBootstrap();
       if (this.pageRetired) return;
-      const follow = presentFollow(result.follow, this.data.boot || {}, this.catalog, this.data.collector);
+      const follow = presentFollow(result.follow, this.data.boot || {}, this.catalog, this.data.collector, this.pageNow());
       const follows = this.data.follows.slice();
       const savedIndex = follows.findIndex(item => item.followId === follow.followId || item.followId === payload.followId);
       if (savedIndex >= 0) follows[savedIndex] = { ...follow, detailsExpanded: follows[savedIndex].detailsExpanded === true };
@@ -1179,7 +1186,7 @@ Page(require('../../utils/language').page('follow', {
         : result && result.follow && result.follow.followId === id && result.follow.status === nextStatus;
       if (acknowledged) {
         const follows = removing ? this.data.follows.filter(follow => follow.followId !== id)
-          : this.data.follows.map(follow => follow.followId === id ? presentFollow({ ...result.follow, detailsExpanded: follow.detailsExpanded }, this.data.boot, this.catalog, this.data.collector) : follow);
+          : this.data.follows.map(follow => follow.followId === id ? presentFollow({ ...result.follow, detailsExpanded: follow.detailsExpanded }, this.data.boot, this.catalog, this.data.collector, this.pageNow()) : follow);
         this.setData({ follows, selectedFollowId: selectedFollowId(follows, this.data.selectedFollowId) });
         this.refreshReadiness();
       }
@@ -1261,7 +1268,7 @@ Page(require('../../utils/language').page('follow', {
     if (this.pageRetired) return;
     const follow = this.data.follows.find(item => item.followId === e.currentTarget.dataset.id);
     if (!follow) return;
-    const current = presentFollow(follow, this.data.boot || {}, this.catalog, this.data.collector);
+    const current = presentFollow(follow, this.data.boot || {}, this.catalog, this.data.collector, this.pageNow());
     if (follow.status === 'limit_paused') return toast('当前套餐名额不足，配置已保留；可升级月卡或年卡恢复');
     const stores = current.stores.filter(store => !store.limitPaused && store.observationState === 'fresh' && store.status === 'available');
     this.refreshFollowPresentation();
@@ -1327,7 +1334,7 @@ Page(require('../../utils/language').page('follow', {
         return false;
       }
       this.deadlineUserKey = result.userKey;
-      const now = Date.now();
+      const now = bootstrapNow(getApp().globalData.bootstrap || this.accountSnapshot);
       const notificationsEnabled = Boolean(result.capability && result.capability.enabled);
       const items = result.items.map(item => {
         const at = Date.parse(item.remindAt);

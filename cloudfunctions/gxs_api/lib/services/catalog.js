@@ -90,6 +90,12 @@ function buildFromBundled() {
   };
 }
 
+let cachedBundledVersion = null;
+function bundledVersion() {
+  if (cachedBundledVersion === null) cachedBundledVersion = buildFromBundled().meta.version;
+  return cachedBundledVersion;
+}
+
 function catalogTimestamp(version) {
   if (typeof version !== 'string') return NaN;
   const head = version.split('|')[0];
@@ -99,9 +105,8 @@ function catalogTimestamp(version) {
 async function get(ctx, payload) {
   const meta = await ctx.repo.getCatalogMeta();
   if (!meta || !meta.version) throw new ApiError('catalog_empty', '目录尚未初始化，请稍后再试');
-  const bundled = buildFromBundled();
   const metaTime = catalogTimestamp(meta.version);
-  const bundledTime = catalogTimestamp(bundled.meta.version);
+  const bundledTime = catalogTimestamp(bundledVersion());
   const databaseOlderThanBundle = Number.isFinite(metaTime) && Number.isFinite(bundledTime) && metaTime < bundledTime;
   if (databaseOlderThanBundle) {
     // Only admin.seedCatalog can deploy a catalog. Its version is published

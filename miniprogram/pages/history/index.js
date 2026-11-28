@@ -1,6 +1,6 @@
 const languageUI = require('../../utils/language');
 const { call, showError, toast } = require('../../utils/api');
-const { getBootstrap, getCatalog, invalidateBootstrap, quotaAccountMatches, publishQuota, getQuotaGeneration, subscribeCatalog, subscribeQuota, currentQuota, publishQueryBalance } = require('../../utils/store');
+const { bootstrapNow, syncServerClock, getBootstrap, getCatalog, invalidateBootstrap, quotaAccountMatches, publishQuota, getQuotaGeneration, subscribeCatalog, subscribeQuota, currentQuota, publishQueryBalance } = require('../../utils/store');
 const fmt = require('../../utils/format');
 const { storeLabel } = require('../../utils/store-label');
 const { localKey } = require('../../utils/local-key');
@@ -23,7 +23,7 @@ function queryFailureNotice(error) {
   if (error && ['query_account_changed', 'history_page_account', 'query_recovery_unavailable', 'query_recovery_missing', 'query_recovery_account'].includes(error.code)) return error.message;
   if (error && error.code === 'offline') return '网络已断开，联网后可重试；上次结果保留。';
   if (operation.uncertain(error)) return '结果尚未确认，再次查询相同条件会恢复原请求，不重复扣次。';
-  const code = error && error.code, mapped = fmt.reasonText(code);
+  const code = fmt.reasonCode(error && error.code), mapped = fmt.reasonText(code);
   return mapped && mapped !== code ? mapped : '本次历史查询未完成，请稍后重试。';
 }
 
@@ -42,15 +42,14 @@ function selectionSummary(selection, catalog) {
       : stores.length ? stores.map(store => storeLabel(store.storeNumber, store.name)).join('、') : '各地已有记录 · 未限定门店' };
 }
 
-function presentHistory(response, catalog, request) {
-  const now = Date.now();
+function presentHistory(response, catalog, request, now = Date.now()) {
   const storeName = (n, fallback) => storeLabel(n, fallback || (catalog && catalog.storeByNumber[n] ? catalog.storeByNumber[n].name : n));
   const sorted = response.events.slice().sort((a, b) => Date.parse(b.detectedAt) - Date.parse(a.detectedAt));
   const snapshotAt = response.pagination && response.pagination.snapshotAt || response.latestSnapshotAt;
   const snapshotTime = Date.parse(snapshotAt);
   const referenceTime = Number.isFinite(snapshotTime) ? snapshotTime : now;
   const lastHour = sorted.filter(e => referenceTime - Date.parse(e.detectedAt) <= 60 * 60 * 1000 && referenceTime >= Date.parse(e.detectedAt) && e.type === 'restock_confirmed').length;
-  const isToday = response.dayKey === fmt.todayKey();
+  const isToday = response.dayKey === fmt.todayKey(now);
   const eventCount = response.pagination ? response.pagination.total : (response.total || sorted.length);
   const coverage = response.observationCoverage;
   const samples = coverage && Array.isArray(coverage.stores) ? coverage.stores : [];
@@ -159,7 +158,8 @@ Page(require('../../utils/language').page('history', {
     if (this.pageRetired || this.loadingBoot) return;
     if (!this.dateInitialized) {
       this.dateInitialized = true;
-      this.setData({ dayKey: fmt.todayKey(), today: fmt.todayKey(), earliestDay: fmt.retentionStartKey() });
+      const now = this.pageNow();
+      this.setData({ dayKey: fmt.todayKey(now), today: fmt.todayKey(now), yesterday: fmt.fmtDate(now - 86400000), earliestDay: fmt.retentionStartKey(now) });
     }
     // Create mutable logic state per instance; it is not rendered via setData.
     if (!this.selection) this.selection = { partNumber: null, product: null, storeNumbers: [], stores: [] };
@@ -240,11 +240,15 @@ Page(require('../../utils/language').page('history', {
     finally { this.connectingAccount = false; }
   },
 
+  pageNow() {
+    return bootstrapNow(this.accountSnapshot);
+  },
+
   refreshObservationSnapshot() {
-    if (this.historySnapshot) {
+    if (this.historySnapshot && this.data.result) {
       // Aging stock does not change the historical timeline. Keep that larger
       // immutable event list off the rendering bridge when returning to a tab.
-      const now = Date.now();
+      const now = this.pageNow();
       this.setData({ 'result.latest': (this.data.result.latest || []).map(item => ({ ...item,
         ...fmt.stockObservation(item, now, { restricted: Boolean(this.historySnapshot.latestRestricted) }),
       })) });
@@ -274,7 +278,9 @@ Page(require('../../utils/language').page('history', {
         taskMessage: null, taskClaimLoading: false, taskClaimError: null, resultTargetDifferent: false });
     }
     this.accountSnapshot = boot;
+    syncServerClock(boot);
     this.refreshDateWindow();
+    this.refreshObservationSnapshot();
     const task = (boot.quota.tasksViewedToday || []).includes('view_history') && (boot.tasks || []).find(t => t.id === 'view_history' && t.reward > 0);
     const membershipRestoresAccess = boot.membership.active
       && ['insufficient_credits', 'new_product_history_restricted'].includes(this.restrictionReason);
@@ -295,19 +301,20 @@ Page(require('../../utils/language').page('history', {
   },
 
   refreshDateWindow() {
-    const today = fmt.todayKey(), earliestDay = fmt.retentionStartKey();
+    const now = this.pageNow();
+    const today = fmt.todayKey(now), earliestDay = fmt.retentionStartKey(now);
     const dayKey = !this.dateExplicit && this.data.dayKey === this.data.today ? today : this.data.dayKey;
     const expired = dayKey < earliestDay || dayKey > today;
     // Do not silently replace an explicitly selected date with the oldest
     // retained date. That would change the intent of the next charged query.
-    this.setData({ today, yesterday: fmt.fmtDate(Date.now() - 86400000), earliestDay, dayKey, legacyQueryPending: !!this.legacyHistoryId(this.selection, dayKey), resultTargetDifferent: this.hasDifferentResult(this.selection, dayKey),
+    this.setData({ today, yesterday: fmt.fmtDate(now - 86400000), earliestDay, dayKey, legacyQueryPending: !!this.legacyHistoryId(this.selection, dayKey), resultTargetDifferent: this.hasDifferentResult(this.selection, dayKey),
       ...(expired ? { restoreWarning: true, restoreNotice: `所选日期已超出最近 ${fmt.RETENTION_DAYS} 天范围，请重新选择日期；当前条件未自动更改。` } : {}) });
   },
 
   async loadBrowse({ force = false } = {}) {
     if (this.pageRetired || !this.data.accountReady) return;
     if (this.browsePending) return this.browsePending;
-    if (!force && this.browseDay === fmt.todayKey() && this.data.browse && !this.data.boot.taskAvailable) return;
+    if (!force && this.browseDay === fmt.todayKey(this.pageNow()) && this.data.browse && !this.data.boot.taskAvailable) return;
     const pending = this.readBrowse();
     this.browsePending = pending;
     try { return await pending; }
@@ -335,7 +342,7 @@ Page(require('../../utils/language').page('history', {
       const accepted = reward && reward.quota ? publishQuota(reward.quota, owner) : false;
       if (this.pageRetired) return;
       const products = this.catalog && this.catalog.productByPart || {};
-      this.browseDay = fmt.todayKey();
+      this.browseDay = fmt.todayKey(this.pageNow());
       this.setData({ browse: { recentViews: (result.recentViews || []).map(item => ({ ...item,
         title: products[item.partNumber] ? products[item.partNumber].title : item.partNumber,
         scopeText: item.storeNumbers.length ? `${item.storeNumbers.length} 家门店` : '各地门店已有记录',
@@ -361,8 +368,9 @@ Page(require('../../utils/language').page('history', {
     };
     if (!product) return reject('原配置已从当前目录移除，请重新选择。');
     const parsedDate = typeof item.dayKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.dayKey) ? new Date(`${item.dayKey}T00:00:00Z`) : new Date(NaN);
-    if (!Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== item.dayKey || item.dayKey > fmt.todayKey()) return reject('原记录日期无效，请重新选择日期。');
-    if (item.dayKey < fmt.retentionStartKey()) return reject(`原记录日期已超出 ${fmt.RETENTION_DAYS} 天保留期，请重新选择日期。`);
+    const now = this.pageNow();
+    if (!Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== item.dayKey || item.dayKey > fmt.todayKey(now)) return reject('原记录日期无效，请重新选择日期。');
+    if (item.dayKey < fmt.retentionStartKey(now)) return reject(`原记录日期已超出 ${fmt.RETENTION_DAYS} 天保留期，请重新选择日期。`);
     if (!Array.isArray(item.storeNumbers) || item.storeNumbers.length > 10 || item.storeNumbers.some(number => typeof number !== 'string' || !/^R\d{3}$/.test(number))) return reject('原记录门店条件无效，请重新选择门店。');
     const storeNumbers = [...new Set(item.storeNumbers)];
     const stores = storeNumbers.map(number => catalog.storeByNumber && Object.prototype.hasOwnProperty.call(catalog.storeByNumber, number) ? catalog.storeByNumber[number] : null);
@@ -491,7 +499,8 @@ Page(require('../../utils/language').page('history', {
     const owner = this.accountSnapshot && this.accountSnapshot.identity && this.accountSnapshot.identity.userKey;
     if (!quotaAccountMatches(owner)) return toast('账号已变化，请下拉刷新后再查询。');
     if (!selection.partNumber) return toast('请先选择具体配置');
-    if (dayKey < fmt.retentionStartKey() || dayKey > fmt.todayKey()) return toast('所选日期已超出保留范围，请重新选择日期');
+    const queryNow = this.pageNow();
+    if (dayKey < fmt.retentionStartKey(queryNow) || dayKey > fmt.todayKey(queryNow)) return toast('所选日期已超出保留范围，请重新选择日期');
     // Let the server distinguish insufficient funds from an already-debited
     // retry of this request. Do not block recovery using a stale local balance.
     this.restrictionReason = null;
@@ -508,7 +517,8 @@ Page(require('../../utils/language').page('history', {
       historyQueryId = recovery ? recovery.queryId : pending.id;
       const response = recovery ? await call('query.resumeLegacy', recovery) : await call('history.list', { historyQueryId, ...payload, maxCost: pending.maxCost, ...(owner ? { expectedUserKey: owner } : {}) });
       if (accountEpoch !== (this.accountEpoch || 0)) return;
-      if (response.reason === 'query_in_progress') {
+      const responseReason = fmt.reasonCode(response.reason);
+      if (responseReason === 'query_in_progress') {
         if (!this.pageRetired) {
           const message = '原请求正在处理中，请稍后重试；重试不会重复扣次。';
           this.setData({ restriction: message, queryFailureMessage: message });
@@ -522,17 +532,17 @@ Page(require('../../utils/language').page('history', {
       if (this.pageRetired) return;
       const balancePatch = quota.balance === null ? {} : { 'boot.balance': quota.balance };
       if (!response.ok) {
-        this.restrictionReason = response.reason;
-        const message = queryFailureNotice({ code: response.reason });
+        this.restrictionReason = responseReason;
+        const message = queryFailureNotice({ code: responseReason });
         this.setData({ restriction: message, queryFailureMessage: message, ...balancePatch });
-        if (response.reason === 'query_cost_changed' || boot.member && ['insufficient_credits', 'new_product_history_restricted'].includes(response.reason)) {
+        if (responseReason === 'query_cost_changed' || boot.member && ['insufficient_credits', 'new_product_history_restricted'].includes(responseReason)) {
           try { this.applyBoot(await getBootstrap({ force: true })); } catch (error) { /* keep the confirmed denial until the account reconnects */ }
         }
         return;
       }
       this.historyRequest = { historyQueryId, ...payload, expectedUserKey: owner };
       this.historySnapshot = response;
-      this.setData({ result: presentHistory(response, this.catalog, this.historyRequest), ...balancePatch, queryFailureMessage: '', moreError: null, coverageExpanded: false, resultTargetDifferent: this.hasDifferentResult() });
+      this.setData({ result: presentHistory(response, this.catalog, this.historyRequest, this.pageNow()), ...balancePatch, queryFailureMessage: '', moreError: null, coverageExpanded: false, resultTargetDifferent: this.hasDifferentResult() });
       if (boot.taskAvailable) this.completeTask();
     } catch (error) {
       if (accountEpoch !== (this.accountEpoch || 0)) return;
@@ -558,11 +568,11 @@ Page(require('../../utils/language').page('history', {
       const response = await call('history.page', { ...request, cursor: this.data.result.pagination.nextCursor });
       if (this.pageRetired || accountEpoch !== (this.accountEpoch || 0) || request !== this.historyRequest) return;
       if (wrongAccount()) throw Object.assign(Error('账号已变化，请重新打开历史记录。'), { code: 'history_page_account' });
-      if (!response.ok) throw new Error(fmt.reasonText(response.reason));
+      if (!response.ok) throw new Error(fmt.reasonText(response.reason) || '加载失败，请重试。');
       const events = [...this.historySnapshot.events, ...response.events];
       const seen = new Set();
       this.historySnapshot = { ...response, events: events.filter(e => { if (seen.has(e.id)) return false; seen.add(e.id); return true; }) };
-      this.setData({ result: presentHistory(this.historySnapshot, this.catalog, this.historyRequest) });
+      this.setData({ result: presentHistory(this.historySnapshot, this.catalog, this.historyRequest, this.pageNow()) });
     } catch (error) {
       if (this.pageRetired || accountEpoch !== (this.accountEpoch || 0) || request !== this.historyRequest) return;
       if (error.code === 'history_page_account') {
@@ -580,7 +590,7 @@ Page(require('../../utils/language').page('history', {
     if (this.taskClaimPending) return this.taskClaimPending;
     if (this.data.browseLoading) return this.browsePending;
     this.setData({ taskClaimError: null });
-    if (this.browseDay === fmt.todayKey() && this.data.browse) return this.completeTask();
+    if (this.browseDay === fmt.todayKey(this.pageNow()) && this.data.browse) return this.completeTask();
     return this.loadBrowse({ force: true });
   },
 
