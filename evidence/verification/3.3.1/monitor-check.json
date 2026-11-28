@@ -1,9 +1,0 @@
-{
-  "checked": true,
-  "source": "cloudfunctions/gxs_api/lib",
-  "target": "cloudfunctions/gxs_monitor/lib",
-  "passed": true,
-  "files": 43,
-  "sourceBytes": 295094,
-  "issues": []
-}

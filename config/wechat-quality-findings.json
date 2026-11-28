@@ -19,7 +19,7 @@
     {
       "kind": "screenshot",
       "taskId": "14190",
-      "reference": "docs/RUNTIME_QUALITY_2026-10-26.md",
+      "reference": "Archived in git history (2026-10-26)",
       "reportedVersion": "3.4.0",
       "versionConfirmation": "Maintainer confirmed the new channel-video findings belong to the current online 3.4.0 on 2026-10-26; task link observed in browser inventory, report contents could not be read",
       "exactSdkVersion": null,
@@ -28,7 +28,7 @@
     {
       "kind": "maintainer-reported-finding",
       "findingId": "unused-channel-video",
-      "reference": "docs/WECHAT_CHANNEL_VIDEO_3.7.0.md",
+      "reference": "evidence/verification/quality-audit/channel-video-local.json",
       "reportedPages": ["pages/follow/index", "pages/history/index", "pages/mine/index", "pages/guide/index"],
       "reportedCountPerPage": 1,
       "reportedVersion": null,
@@ -45,8 +45,8 @@
       "reportedVersion": "3.3.1",
       "status": "open",
       "latestReportedVersion": null,
-      "latestReportRef": "docs/WECHAT_CHANNEL_VIDEO_3.7.0.md",
-      "localReproductionRef": "evidence/verification/3.7.0/channel-video-local.json"
+      "latestReportRef": "evidence/verification/quality-audit/channel-video-local.json",
+      "localReproductionRef": "evidence/verification/quality-audit/channel-video-local.json"
     },
     {
       "id": "custom-tabbar-first-switch",

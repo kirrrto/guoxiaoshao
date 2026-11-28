@@ -8,8 +8,8 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { stockNativeButtonProfile, stockNativeButtonCss } from './stock-native-button.mjs';
 import { nativeTabPreview } from './native-tab-preview.mjs';
-import { v343DefaultDate, v343Scenarios, configureV343Bootstrap, v343Orders, prepareV343Page, v343TextExpectations } from './v343-scenarios.mjs';
-import { v350DefaultDate, v350Scenarios, v350DeadlineResponse, prepareV350Page, v350TextExpectations } from './v350-scenarios.mjs';
+import { v343DefaultDate, v343Scenarios, configureV343Bootstrap, v343Orders, prepareV343Page, v343TextExpectations } from './activity-scenarios.mjs';
+import { v350DefaultDate, v350Scenarios, v350DeadlineResponse, prepareV350Page, v350TextExpectations } from './deadline-scenarios.mjs';
 
 import { marketScenarios, marketFixture, prepareMarket, marketMember } from './market-scenarios.mjs';
 

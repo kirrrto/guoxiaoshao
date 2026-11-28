@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { runComponentAudit, sourceScan } from '../tools/quality/wechat-component-audit.mjs';
 
 // These test the original 3.17.3 callback's filtering behavior, not WeChat cloud results.
-const evidence = JSON.parse(fs.readFileSync(new URL('../evidence/verification/3.3.1-quality/channel-video-sdk-reproduction.json', import.meta.url), 'utf8'));
+const evidence = JSON.parse(fs.readFileSync(new URL('../evidence/verification/quality-audit/channel-video-sdk-reproduction.json', import.meta.url), 'utf8'));
 const { callbacks, sha256 } = evidence.originalAudit;
 assert.equal(crypto.createHash('sha256').update(callbacks).digest('hex'), sha256);
 const reported = (declared, used = []) => runComponentAudit(callbacks, declared, used)
