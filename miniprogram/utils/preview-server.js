@@ -7,12 +7,15 @@ function originForPreview(config, platform) {
   if (!config || (!config.developerTunnel && config.enabled !== true)) return null;
   let info;
   try { info = platform.getAccountInfoSync().miniProgram; } catch (_) { return null; }
+  const isDevtools = (() => {
+    try { return Boolean(platform && typeof platform.getDeviceInfo === 'function' && platform.getDeviceInfo().platform === 'devtools'); }
+    catch (_) { return false; }
+  })();
+  const envVersion = info && (info.envVersion || (isDevtools ? 'develop' : ''));
   const allowedEnvs = config.allowRelease === true ? ['develop', 'trial', 'release'] : ['develop', 'trial'];
-  if (!info || info.appId !== consumerAppid || !allowedEnvs.includes(info.envVersion)) return null;
-  if (config.developerTunnel && info.envVersion === 'develop') {
-    try {
-      if (platform.getDeviceInfo().platform === 'devtools') return 'http://127.0.0.1:19458';
-    } catch (_) { /* Other runtimes use their configured HTTPS connection. */ }
+  if (!info || info.appId !== consumerAppid || !allowedEnvs.includes(envVersion)) return null;
+  if (config.developerTunnel && envVersion === 'develop') {
+    if (isDevtools) return 'http://127.0.0.1:19458';
   }
   if (config.enabled !== true) return null;
   if (!/^https:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(config.origin)) {

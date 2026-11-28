@@ -133,7 +133,7 @@ test('zero credits after a lost response still exposes the same-SKU/store recove
   assert.equal(b.page.data.boot.balance, 0);
   assert.equal(b.page.data.selectionQueryPending, true);
   const source = fs.readFileSync(new URL('../miniprogram/pages/query/index.wxml', import.meta.url), 'utf8');
-  const actionRows = source.slice(source.indexOf('<button wx:if="{{selectionRestricted}}"'), source.indexOf('<view wx:if="{{querying}}" class="request-progress'));
+  const actionRows = source.slice(source.indexOf('<button wx:if="{{selectionRestricted}}"'), source.indexOf('class="request-progress'));
   const actions = [...actionRows.matchAll(/<button wx:(?:if|elif)="\{\{(.*?)\}\}"[^>]*?bindtap="(\w+)"/g)];
   const binding = () => actions.find(([, condition]) => vm.runInNewContext(condition, { ...b.page.data }))?.[2];
   assert.equal(binding(), 'onQuery');

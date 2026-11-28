@@ -1,6 +1,6 @@
 /* 查询页。公共组件见 styles/common.wxss，令牌见 app.wxss。 */
 
-.query-result-empty { display: none; }
+.query-loading-skeleton { margin-top: var(--sp-12); }
 .query-empty-note { margin-top: var(--sp-8); color: var(--text-2); font-size: var(--fs-sub); }
 
 @media (min-width: 900px) {
@@ -21,7 +21,6 @@
   .query-workspace--editing .selection-card { display: none; }
   .query-workspace--editing .query-editor-slot { margin-bottom: var(--sp-12); }
   .query-result-card, .query-result-empty { grid-area: results; }
-  .query-result-empty { display: block; }
   .query-support { grid-area: support; min-width: 0; }
 }
 

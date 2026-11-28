@@ -25,7 +25,7 @@ const { notificationAdvice } = require('../../utils/reminder-readiness');
 const { shareAppMessage, shareTimeline } = require('../../utils/share');
 const { paymentAvailability, createPaymentController, purchaseNotice, planPurchasable, purchaseGate } = require('../../utils/member-payment');
 const { memberProducts, planId, upgradeProducts, renewalPreview, choosePurchasablePlan } = require('../../utils/member-products');
-const { productBenefit } = require('../../utils/member-limits');
+const { productBenefit, productLimits } = require('../../utils/member-limits');
 const { createCheckoutContext, TTL_MS: CHECKOUT_TTL_MS } = require('../../utils/checkout-context');
 const conversion = require('../../utils/conversion-events');
 const CHECKOUT_MESSAGES = { expired: '上次选择已超过 24 小时，请重新确认配置与门店。', catalog_changed: '商品或门店信息已更新，请重新确认你的选择。',
@@ -47,14 +47,16 @@ function presentMemberProduct(item) {
   const promotion = item.promotion || {};
   const discounted = promotion.active === true && Number.isSafeInteger(item.standardPriceFen)
     && item.standardPriceFen > item.priceFen;
+  const { configs: limitConfigs, stores: limitStores } = productLimits(item);
   const benefitText = productBenefit(item);
   const includesOtherSites = ['member_30d', 'member_365d'].includes(item.planId);
+  const siteScopeText = includesOtherSites ? '可查阅' : '不含';
   const watchScope = includesOtherSites ? '其他站点可查阅' : '可关注中国大陆门店';
   return { ...item, priceText: fmt.fen(item.priceFen), standardPriceText: discounted ? fmt.fen(item.standardPriceFen) : '',
     promotionText: discounted ? '优惠价' : '',
-    recommendedText: item.planId === 'member_30d' ? '推荐' : '',
+    recommendedText: item.planId === 'member_365d' ? '推荐' : '',
     dailyPriceText: `约 ¥${(item.priceFen / item.days / 100).toFixed(2)} / 天`,
-    benefitText, includesOtherSites,
+    benefitText, includesOtherSites, limitConfigs, limitStores, siteScopeText,
     coreBenefits: [benefitText, '库存查询不扣次，含开售 30 天内新品', watchScope],
     benefitShort: productBenefit(item, true),
     nameText: ({ member_7d: '周卡', member_30d: '月卡', member_365d: '年卡' })[item.planId] || '会员',
@@ -208,6 +210,7 @@ Page(require('../../utils/language').page('mine', {
     membershipUpgradeEmptyText: '',
     membershipUpgradeOpen: false,
     showPurchaseShop: false,
+    canUpgradeMembership: false,
     displayMemberProducts: [],
     purchaseUnavailableNote: '',
     purchaseMode: 'purchase',
@@ -248,7 +251,6 @@ Page(require('../../utils/language').page('mine', {
     paymentPendingId: '',
     paymentOrderSummary: '',
     selectedPlanId: 'member_7d',
-    membershipOverviewBenefits: ['库存查询不扣次数', '可授权接收取货变化提醒', '新品开售 30 天内实时查询'],
     paymentConfirming: false,
     paymentCanRetry: false,
     paymentMessage: '',
@@ -545,19 +547,24 @@ Page(require('../../utils/language').page('mine', {
     const purchaseMode = membership.active ? !accountChanged && this.data.purchaseMode === 'upgrade' ? 'upgrade' : 'renew' : 'purchase';
     const purchasable = gate.showShop ? gate.purchasable : [];
     const choices = purchaseMode === 'upgrade' ? upgradeProducts(purchasable, membership) : purchasable;
-    const selected = choosePurchasablePlan(hasPendingOrder ? products : choices, this.paymentPendingPlanId || this.data.selectedPlanId, {
+    const defaultAnnual = !membership.active && !hasPendingOrder && !this.userSelectedPlan
+      && !(boot.features && boot.features.contextualCheckout);
+    const preferredPlanId = this.paymentPendingPlanId || (defaultAnnual ? 'member_365d' : this.data.selectedPlanId);
+    const selected = choosePurchasablePlan(hasPendingOrder ? products : choices, preferredPlanId, {
       hasPendingOrder, isPurchasable: item => item.available === true })
-      || products.find(item => item.planId === (this.paymentPendingPlanId || this.data.selectedPlanId))
+      || products.find(item => item.planId === preferredPlanId)
       || products[0] || boot.memberProduct;
     const availability = paymentAvailability(selected, wx);
     const showPurchaseShop = !membership.isTester && (gate.showShop || hasPendingOrder);
+    const canUpgradeMembership = Boolean(showPurchaseShop && membership.active && upgradeProducts(purchasable, membership).length > 0);
     this.setData({
       selectedPlanId: planId(selected),
       showPurchaseShop,
+      canUpgradeMembership,
       purchaseUnavailableNote: gate.showShop ? '' : (gate.reason || '会员购买暂不可用，现有会员权益不受影响。'),
       displayMemberProducts: showPurchaseShop ? (gate.showShop ? choices : products.filter(item => item.planId === planId(selected))) : [],
       contextualCheckout: Boolean(boot.features && boot.features.contextualCheckout),
-      membershipUpgradeOpen: showPurchaseShop && !accountChanged && this.data.membershipUpgradeOpen,
+      membershipUpgradeOpen: showPurchaseShop && (!membership.active || (!accountChanged && this.data.membershipUpgradeOpen)),
       purchaseMode,
       membershipUpgradeEmptyText: membership.planId === 'member_365d' ? '你已是年卡会员，当前没有更高档套餐。' : '暂时没有可升级的套餐，可继续延长会员。',
       membershipUpgradePreview: renewalPreview(selected, membership),
@@ -660,6 +667,7 @@ Page(require('../../utils/language').page('mine', {
 
   onCloseMembershipUpgrade() {
     if (!this.canChangeMembershipPurchase()) return;
+    if (!this.data.membership.active) return;
     this.setData({ membershipUpgradeOpen: false });
     this.disconnectOfferObserver();
   },
@@ -855,8 +863,11 @@ Page(require('../../utils/language').page('mine', {
         this.ordersGeneration = (this.ordersGeneration || 0) + 1;
         this.refreshing = null;
         invalidateBootstrap(); invalidateFollows(); this.ordersLoadedAt = 0;
+        const canUpgradeMembership = Boolean(this.data.showPurchaseShop && membership.active && !membership.isTester
+          && upgradeProducts((this.data.boot.memberProducts || []).filter(item => item.available), membership).length > 0);
         this.setData({ membership: presentMembership(membership), showOrders: true });
-        this.setData({ membershipUpgradeOpen: false, purchaseMode: membership.active ? 'renew' : 'purchase',
+        this.setData({ membershipUpgradeOpen: !membership.active && !membership.isTester && this.data.showPurchaseShop,
+          purchaseMode: membership.active ? 'renew' : 'purchase', canUpgradeMembership,
           membershipUpgradePreview: renewalPreview(this.data.boot.memberProduct, membership) }, () => this.observeMembershipOffer());
         this.resumeMemberFollow(membership);
         await this.loadOrders({ force: true });
@@ -1029,8 +1040,11 @@ Page(require('../../utils/language').page('mine', {
       invalidateBootstrap(); invalidateFollows();
       this.ordersLoadedAt = 0;
       const already = result.alreadyRedeemed === true;
+      const canUpgradeMembership = Boolean(this.data.showPurchaseShop && membership.active && !membership.isTester
+        && upgradeProducts(((this.data.boot && this.data.boot.memberProducts) || []).filter(item => item.available), membership).length > 0);
       this.setData({ membership: presentMembership(membership), redemptionCode: '', showOrders: true,
-        membershipUpgradeOpen: false, purchaseMode: membership.active ? 'renew' : 'purchase',
+        membershipUpgradeOpen: !membership.active && !membership.isTester && this.data.showPurchaseShop,
+        purchaseMode: membership.active ? 'renew' : 'purchase', canUpgradeMembership,
         membershipUpgradePreview: renewalPreview(this.data.boot && this.data.boot.memberProduct, membership),
         redemptionResult: { title: already ? '此账号已兑换过' : '兑换成功',
           detail: already ? (membership.active ? '本次未重复增加时间，当前会员有效期见上方。' : membership.expiresAt ? '本次未重新开通，当前会员已到期。' : '本次未重新开通，当前账号没有生效的会员。') : '会员有效期已更新，现在可以使用会员权益。',

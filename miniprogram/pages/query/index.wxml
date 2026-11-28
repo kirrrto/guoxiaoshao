@@ -41,7 +41,9 @@
       </view>
       <view wx:else class="selection-summary">
         <view class="selection-summary-product">
-          <view wx:if="{{selectionSummary.imageDisplayUrl && !selectionImageFailed}}" class="product-tile selection-summary-image-box"><image class="selection-summary-image {{selectionSummary.imageFitClass}}" src="{{selectionSummary.imageDisplayUrl}}" webp="{{true}}" mode="aspectFit" aria-hidden="true" binderror="onSelectionImageError" /></view>
+          <block wx:if="{{selectionSummary.imageDisplayUrl && !selectionImageFailed}}">
+            <view wx:for="{{[selectionSummary.displayName + (selectionSummary.configuration || '')]}}" wx:for-item="enterKey" wx:for-index="enterIdx" wx:key="*this" class="product-tile selection-summary-image-box ui-product-enter"><image class="selection-summary-image {{selectionSummary.imageFitClass}}" src="{{selectionSummary.imageDisplayUrl}}" webp="{{true}}" mode="aspectFit" aria-hidden="true" binderror="onSelectionImageError" /></view>
+          </block>
           <view class="selection-summary-copy">
             <text class="selection-summary-title">{{i18n.t(ui,(selectionSummary.displayName))}}</text>
             <text wx:if="{{selectionSummary.configuration}}" class="selection-summary-spec">{{i18n.t(ui,(selectionSummary.configuration))}}</text>
@@ -75,7 +77,7 @@
       <button wx:elif="{{selectionSummary && accountReady && !selectionQueryPending && !boot.member && boot.balance < boot.queryCost && !boot.signedInToday}}" class="btn btn-primary btn-block mt" loading="{{signing}}" disabled="{{signing || querying}}" bindtap="onSignin">{{i18n.t(ui,(signing ? '签到中…' : '签到领取查询次数'))}}</button>
       <button wx:elif="{{selectionSummary && accountReady && !selectionQueryPending && !boot.member && boot.balance < boot.queryCost}}" class="btn btn-primary btn-block mt" bindtap="onViewQueryBalance">{{i18n.t(ui,'查看剩余查询次数')}}</button>
       <button wx:elif="{{selectionSummary}}" class="query-submit btn btn-block mt {{accountReady && selectionCanCollapse && !selectionQueryPending && result && !resultTargetDifferent && !resultIsCache && !queryFailureMessage && !liveResultRestricted && nextAction && nextAction.knownCount && nextAction.unknownCount === 0 && nextAction.action !== 'retry' ? '' : 'btn-primary'}} {{querying || signing ? 'disabled' : ''}}" hover-class="btn-primary-pressed" loading="{{querying}}" disabled="{{querying || signing || !accountReady || !selectionCanCollapse}}" bindtap="onQuery">{{i18n.t(ui,(!accountReady ? '正在连接账户…' : (querying ? '查询中…' : legacyQueryPending ? '核对上次查询' : selectionQueryPending ? '继续上次查询' : (boot.member ? '立即查询' : '立即查询（消耗 ' + boot.queryCost + ' 次）'))))}}</button>
-      <view wx:if="{{querying}}" class="request-progress {{requestSlow ? 'request-progress--slow' : ''}}" aria-role="status">{{i18n.t(ui,(requestSlow ? requestProgressText : '正在核实所选门店，结果将标注各店时间。'))}}</view>
+      <view wx:if="{{querying && requestSlow}}" class="request-progress request-progress--slow" aria-role="status">{{i18n.t(ui,(requestProgressText))}}</view>
       <view wx:if="{{signinError}}" class="small text-bad mt" aria-role="alert">{{i18n.t(ui,(signinError))}}</view>
       <view wx:if="{{!selectionRestricted && selectionSummary && (!result || resultTargetDifferent) && selectionSupportsFollow}}" class="selection-utilities">
         <button class="btn btn-block selection-follow-action" hover-class="ui-control-pressed" disabled="{{!accountReady || querying || !selectionCanCollapse}}" bindtap="onFollowSelection"><text>{{i18n.t(ui,(boot.member ? '关注此配置' : (contextualCheckout ? '了解此配置关注服务' : '了解会员关注服务')))}}</text></button>
@@ -100,7 +102,7 @@
         <view wx:if="{{!liveResultRestricted}}" class="result-product-time">{{i18n.m(ui,'查询时间 {0}',[(result.queriedText)])}}</view>
       </view>
       <view wx:if="{{resultTargetDifferent || !selectionCanCollapse || !selectionSummary || (sheetVisible && wideQueryLayout)}}" class="result-product-row">
-        <view class="product-tile result-product-media {{!result.product.imageDisplayUrl ? 'result-product-media--empty' : ''}}">
+        <view wx:for="{{[result.queriedText + (result.product.partNumber || result.product.title)]}}" wx:for-item="resultImageKey" wx:for-index="resultImageIdx" wx:key="*this" class="product-tile result-product-media {{result.product.imageDisplayUrl ? 'ui-product-enter' : 'result-product-media--empty'}}">
           <image wx:if="{{result.product.imageDisplayUrl}}" class="result-product-image {{result.product.imageFitClass}}" src="{{result.product.imageDisplayUrl}}" webp="{{true}}" mode="aspectFit" aria-label="{{i18n.t(ui,(result.product.imageAlt || result.product.title))}}" binderror="onResultImageError" />
           <view wx:else class="result-product-placeholder">{{i18n.t(ui,'暂无图片')}}</view>
         </view>
@@ -109,7 +111,8 @@
         </view>
       </view>
       <view wx:if="{{liveResultRestricted && resultAccessNotice}}" class="banner banner-info mt" aria-role="status">{{i18n.t(ui,(resultAccessNotice))}}</view>
-      <view wx:for="{{liveResultRestricted ? [] : result.results}}" wx:key="storeNumber" class="result-store {{item.pickupReady ? 'result-store--available' : ''}}">
+      <block wx:for="{{[result.queriedText]}}" wx:for-item="resultKey" wx:for-index="resultKeyIdx" wx:key="*this">
+      <view wx:for="{{liveResultRestricted ? [] : result.results}}" wx:key="storeNumber" class="result-store ui-stagger-item {{index > 0 ? 'ui-stagger-' + (index < 5 ? index : 5) : ''}} {{item.pickupReady ? 'result-store--available' : ''}}">
         <view class="result-store-heading">
           <view class="result-store-name">
             <text class="result-store-title">{{i18n.t(ui,(item.storeName))}}</text>
@@ -131,6 +134,7 @@
           <text wx:for="{{item.events}}" wx:for-item="ev" wx:key="type" class="pill pill-{{ev.cls}}">{{i18n.t(ui,(ev.label))}}</text>
         </view>
       </view>
+      </block>
       <view wx:if="{{nextAction}}" class="result-next-action result-next-action--{{nextAction.tone}}" aria-live="polite">
         <view class="journey-title">{{i18n.t(ui,(nextAction.title))}}</view>
         <view class="result-next-detail">{{i18n.t(ui,(nextAction.detail))}}</view>
@@ -205,9 +209,14 @@
       </view>
     </view>
 
-    <view wx:else class="card query-result-empty">
+    <view wx:elif="{{querying || queryFailureMessage}}" class="card query-result-empty">
       <view class="result-receipt-title">{{i18n.t(ui,'门店取货结果')}}</view>
-      <view class="query-empty-note" aria-role="status">{{i18n.t(ui,(querying ? '正在核实所选门店…' : (queryFailureMessage ? '本次查询未取得门店结果。' : (selectionSummary ? '尚无此配置的查询结果。' : '选好配置和门店后，可查询各店取货情况。'))))}}</view>
+      <view wx:if="{{querying}}" class="query-loading-skeleton" aria-busy="true">
+        <view class="skeleton-line skeleton-title"></view>
+        <view class="skeleton-line"></view>
+        <view class="skeleton-line skeleton-short"></view>
+      </view>
+      <view wx:else class="query-empty-note" aria-role="status">{{i18n.t(ui,'本次查询未取得门店结果。')}}</view>
     </view>
 
     <view class="query-support">

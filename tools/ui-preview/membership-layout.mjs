@@ -53,7 +53,7 @@ export function inspectMembershipLayout(expected = null) {
     if (packages.length !== expected.packages) errors.push(`Expected ${expected.packages} membership packages, received ${packages.length}`);
     if (expected.planIds && JSON.stringify(packages.map(element => element.getAttribute('data-plan-id'))) !== JSON.stringify(expected.planIds)) errors.push('Visible package tiers do not match the current purchase mode');
     if (expected.entryActions) {
-      const actions = [...(membership?.querySelectorAll('[data-preview-action="onOpenMembershipRenew"], [data-preview-action="onOpenMembershipUpgrade"]') || [])].filter(element => !element.closest('.membership-shop'));
+      const actions = [...(membership?.querySelectorAll('[data-preview-action="onOpenMembershipRenew"], [data-preview-action="onOpenMembershipUpgrade"]') || [])].filter(element => !element.closest('.membership-shop') && !element.closest('.member-pass'));
       if (JSON.stringify(actions.map(element => element.textContent.trim())) !== JSON.stringify(expected.entryActions)) errors.push('Membership summary has incorrect purchase entry buttons');
       if (actions.length === 2) {
         const a = bounds(actions[0]), b = bounds(actions[1]);
@@ -63,13 +63,24 @@ export function inspectMembershipLayout(expected = null) {
     }
     if (!visible(membership)) errors.push('Membership section is missing');
     if (expected.selectedOffer) {
-      const summary = membership?.querySelector('.member-vip-offer, .checkout-plan-summary');
-      const title = summary?.querySelector('.member-pass-title, .bold')?.textContent.trim();
-      const benefits = summary?.classList.contains('member-vip-offer')
-        ? [...summary.querySelectorAll('.member-pass-benefit')] : [...(summary?.children || [])].slice(1);
-      if (title !== expected.selectedOffer.title || benefits.some(item => !visible(item))
-        || JSON.stringify(benefits.map(item => item.textContent.trim())) !== JSON.stringify(expected.selectedOffer.benefits)) {
-        errors.push('The offer must show the selected plan title and its three benefits');
+      if (expected.selectedOffer.isOfferPass) {
+        const offerPass = membership?.querySelector('.member-vip-offer');
+        const title = offerPass?.querySelector('.member-pass-title')?.textContent.trim();
+        const planName = offerPass?.querySelector('.member-pass-plan')?.textContent.trim();
+        const stats = [...(offerPass?.querySelectorAll('.member-unlock-stat') || [])];
+        if (title !== expected.selectedOffer.title || planName !== expected.selectedOffer.planName
+          || stats.length !== 3 || stats.some(item => !visible(item))
+          || JSON.stringify(stats.map(item => item.textContent.replace(/\s+/g, ' ').trim())) !== JSON.stringify(expected.selectedOffer.stats)) {
+          errors.push('The unlock pass must show the selected plan title and its three benefit stats');
+        }
+      } else {
+        const summary = membership?.querySelector('.checkout-plan-summary');
+        const title = summary?.querySelector('.bold')?.textContent.trim();
+        const benefits = [...(summary?.children || [])].slice(1);
+        if (title !== expected.selectedOffer.title || benefits.some(item => !visible(item))
+          || JSON.stringify(benefits.map(item => item.textContent.trim())) !== JSON.stringify(expected.selectedOffer.benefits)) {
+          errors.push('The offer must show the selected plan title and its three benefits');
+        }
       }
     }
 
@@ -112,16 +123,22 @@ export function inspectMembershipLayout(expected = null) {
       if (expected.active) {
         if (!visible(pass.querySelector('.member-overview'))) errors.push('Active membership remaining time is missing');
         const cells = [...pass.querySelectorAll('.member-delivery-cell')];
-        if (cells.length !== 2 || cells.some(cell => !visible(cell))) errors.push('The pass must show saved follows and stores per follow');
+        if (cells.length !== 3 || cells.some(cell => !visible(cell))) errors.push('The pass must show saved follows, stores per follow and regional access');
         const link = pass.querySelector('button.member-delivery-link');
         if (!link || bounds(link).height < 43.5) errors.push('Saved-follows entry must be a 44px touch target');
-        if (cells.length === 2 && overlaps(bounds(cells[0]), bounds(cells[1]))) errors.push('Pass allowance cells overlap');
+        for (let i = 0; i < cells.length; i++) {
+          for (let j = i + 1; j < cells.length; j++) {
+            if (overlaps(bounds(cells[i]), bounds(cells[j]))) errors.push('Pass allowance cells overlap');
+          }
+        }
         if (membership.classList.contains('membership-annual') !== (expected.currentPlanId === 'member_365d')) errors.push('The annual accent must follow the current plan');
       } else {
         if (!visible(pass.querySelector('.member-pass-title'))) errors.push('The offer pass is missing its title');
-        if (pass.querySelectorAll('.member-pass-benefit').length !== 3) errors.push('The offer pass must list three benefits');
+        if (!visible(pass.querySelector('.member-pass-plan'))) errors.push('The offer pass is missing its selected plan badge');
+        if (pass.querySelectorAll('.member-unlock-stat').length !== 3) errors.push('The offer pass must display three benefit stats');
+        if (!visible(pass.querySelector('.member-unlock-common'))) errors.push('The offer pass is missing its common benefits line');
       }
-      for (const text of pass.querySelectorAll('.member-pass-title, .member-pass-benefit, .member-renewal, .member-validity, .member-delivery-cell, .member-enhanced')) {
+      for (const text of pass.querySelectorAll('.member-pass-title, .member-pass-plan, .member-unlock-label, .member-unlock-value, .member-unlock-common, .member-renewal, .member-validity, .member-delivery-cell, .member-enhanced')) {
         if (visible(text) && (bounds(text).x < bounds(pass).x - 1.5 || bounds(text).right > bounds(pass).right + 1.5)) errors.push('Pass text exceeds the pass');
       }
     }

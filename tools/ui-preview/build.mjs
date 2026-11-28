@@ -448,7 +448,10 @@ for (const scenario of scenarios) {
     bootstrap.subscriptions = scenario === 'v2-paid-unconfigured' ? {} : { 'offline-restock-v2': { credits: 3 }, 'offline-soldout-v2': { credits: 2 } };
     bootstrap.settings.dnd.enabled = false;
     Object.assign(bootstrap.memberProduct, { enabled: true, paymentReady: true, paymentReason: '' });
-    if (/^v3-(member|upgrade|renew)-/.test(scenario)) bootstrap.membership.planId = scenario.endsWith('weekly') ? 'member_7d' : scenario.endsWith('monthly') ? 'member_30d' : 'member_365d';
+    if (/^v3-(member|upgrade|renew)-/.test(scenario)) {
+      bootstrap.membership.planId = scenario.endsWith('weekly') ? 'member_7d' : scenario.endsWith('monthly') ? 'member_30d' : 'member_365d';
+      if (['member_30d', 'member_365d'].includes(bootstrap.membership.planId)) bootstrap.membership.enhanced = true;
+    }
   }
   // Keep the former expiry-time fixtures as a future-date regression: current
   // discounted prices must no longer revert at the removed deadline.
@@ -847,6 +850,7 @@ for (const scenario of scenarios) {
         page.onOpenMembershipUpgrade();
         if (scenario === 'payment-upgrade-annual') page.onSelectMemberProduct({ currentTarget: { dataset: { planId: 'member_365d' } } });
       }
+      if (['payment-pending', 'payment-cancelled', 'payment-error', 'payment-fulfilled', 'payment-partial-refund'].includes(scenario)) page.onSelectMemberProduct({ currentTarget: { dataset: { planId: 'member_7d' } } });
       if (['payment-monthly', 'payment-annual'].includes(scenario)) page.onSelectMemberProduct({ currentTarget: { dataset: { planId: scenario === 'payment-monthly' ? 'member_30d' : 'member_365d' } } });
       if (['payment-pending-monthly', 'payment-member-pending-monthly'].includes(scenario)) {
         await page.onCheckPayment();
@@ -1080,7 +1084,7 @@ for (const scenario of scenarios) {
             member ? '会员已生效 · 继续设置关注' : '为这款持续留意');
         }
         expectedV2Text.push(member ? (page.data.membership.planLabel !== '会员' ? page.data.membership.planLabel : '会员已开通') : page.data.membershipUpgradeOpen ? `确认购买 ${page.data.boot.memberProduct.days} 天会员` : '开通会员');
-        if (scenario.startsWith('v3-member-')) expectedV2Text.push('延长会员', '升级套餐');
+        if (scenario.startsWith('v3-member-')) expectedV2Text.push('延长会员', ...(page.data.canUpgradeMembership ? ['升级套餐'] : []));
         if (scenario.startsWith('v3-upgrade-')) {
           const expectedPlans = scenario.endsWith('weekly') ? ['member_30d', 'member_365d'] : scenario.endsWith('monthly') ? ['member_365d'] : [];
           if (JSON.stringify(page.data.displayMemberProducts.map(item => item.planId)) !== JSON.stringify(expectedPlans)) throw Error('Upgrade fixture contains a current or lower tier');
@@ -1221,8 +1225,8 @@ for (const scenario of scenarios) {
         'monitor-dual-native': ['到货 8 次', '断货 5 次'],
         'monitor-dual-sync-error': ['待同步', '重试同步', '增加提醒次数'],
         'monitor-dual-storage-error': ['授权暂存在本次运行', '重试同步'],
-      }[scenario]] : paymentPreview ? ['兑换码开通', ...(page.data.paymentPendingId ? ['继续处理原订单', '查询支付结果', '继续支付这笔订单', '放弃这笔订单'] : page.data.membershipUpgradeOpen ? page.data.displayMemberProducts.flatMap(item => [item.nameText, item.priceText, ...(item.standardPriceText ? [item.standardPriceText] : [])]) : page.data.showPurchaseShop ? [page.data.membership.active ? '延长会员' : '开通会员'] : ['会员购买暂不可用，现有会员权益不受影响。']), ...{
-        'payment-ready': ['立即开通', '选择套餐', '付款确认后生效', '一经售出不予退款', '不自动续费'], 'payment-renew': ['延长会员', '确认续费', '在原到期时间后增加 7 天'],
+      }[scenario]] : paymentPreview ? ['兑换码开通', ...(page.data.paymentPendingId ? ['继续处理原订单', '查询支付结果', '继续支付这笔订单', '放弃这笔订单'] : page.data.membershipUpgradeOpen ? page.data.displayMemberProducts.flatMap(item => [item.nameText, item.priceText, ...(item.standardPriceText ? [item.standardPriceText] : [])]) : page.data.showPurchaseShop ? [page.data.membership.active ? '延长会员' : '立即开通'] : ['会员购买暂不可用，现有会员权益不受影响。']), ...{
+        'payment-ready': ['立即开通', '付款确认后生效', '一经售出不予退款', '不自动续费'], 'payment-renew': ['延长会员', '确认续费', '在原到期时间后增加 7 天'],
         'payment-blocked': ['果小哨会员'], 'payment-old-ios': ['果小哨会员'],
         'payment-pending': ['支付正在确认中', '查询支付结果'], 'payment-cancelled': ['已取消本次支付', '请查询订单状态', '查询支付结果'],
         'payment-error': ['支付结果暂未确认', '查询支付结果'], 'payment-fulfilled': ['支付已确认，会员已开通', '已开通'],
@@ -1251,7 +1255,7 @@ for (const scenario of scenarios) {
         ...(stockScenarios[scenario].authorizationPending ? ['待同步 +1', '重试同步', '网络较慢，授权记录尚未同步。'] : member ? ['微信提醒授权已备好'] : []),
       ] : scenario === 'loading' ? [{ query: '正在加载商品目录', follow: '正在读取你的关注', history: '正在加载商品目录', mine: '正在读取账户信息' }[pageName]]
         : scenario === 'error' ? [pageName === 'admin' ? '模拟错误：网络连接中断' : '模拟错误：云环境连接超时', '暂时没有连上', '重试']
-        : pageName === 'mine' ? [member ? (page.data.membership.planLabel !== '会员' ? page.data.membership.planLabel : '会员已开通') : expired ? '会员已到期' : '免费用户', ...(member || page.data.paymentPendingId ? [] : ['果小哨会员']), ...(page.data.paymentPendingId ? [] : page.data.showPurchaseShop ? page.data.membership.active ? ['延长会员', '升级套餐'] : ['开通会员'] : ['会员购买暂不可用，现有会员权益不受影响。']), '提醒记录', ...(reminderPreview && reminderRecords.length ? ['删除记录', scenario === 'reminder-clearing' ? '清空中' : '清空'] : [])]
+        : pageName === 'mine' ? [member ? (page.data.membership.planLabel !== '会员' ? page.data.membership.planLabel : '会员已开通') : expired ? '会员已到期' : '免费用户', ...(member || page.data.paymentPendingId ? [] : ['果小哨会员']), ...(page.data.paymentPendingId ? [] : page.data.showPurchaseShop ? page.data.membership.active ? ['延长会员', ...(page.data.canUpgradeMembership ? ['升级套餐'] : [])] : ['立即开通'] : ['会员购买暂不可用，现有会员权益不受影响。']), '提醒记录', ...(reminderPreview && reminderRecords.length ? ['删除记录', scenario === 'reminder-clearing' ? '清空中' : '清空'] : [])]
         : pageName === 'follow' && follows.length ? [p.title, '2 家门店', ...(page.data.follows.some(follow => follow.detailsExpanded) ? [stores[0].name, '收起详情', '调整', '删除关注'] : ['详情与管理']), ...(sheetPreview ? ['调整关注', '选商品', '选门店', '已选 2 家门店', p.title + ' · 2 家门店', scenario === 'sheet-saving' ? '正在保存' : '保存关注'] : [])]
         : pageName === 'follow' ? ['暂无库存关注']
         : desktopPreview && pageName === 'query' && scenario === 'free' ? ['想查哪一款？', '选择配置与门店']
@@ -1317,11 +1321,23 @@ for (const scenario of scenarios) {
         offer: !page.data.membership.active && !page.data.paymentPendingId && (!page.data.contextualCheckout || !page.data.checkoutTarget),
         currentPlanId: page.data.membership.planId,
         selectedOffer: !page.data.paymentPendingId && page.data.membershipUpgradeOpen && page.data.displayMemberProducts.length
-          ? { title: page.data.boot.memberProduct.nameText + '权益', benefits: page.data.boot.memberProduct.coreBenefits } : null,
+          ? (!page.data.membership.active && (!page.data.contextualCheckout || !page.data.checkoutTarget)
+            ? {
+                isOfferPass: true,
+                title: '果小哨会员',
+                planName: page.data.boot.memberProduct.nameText,
+                stats: [
+                  `关注配置 ${page.data.boot.memberProduct.limitConfigs} 个`,
+                  `每配置门店 ${page.data.boot.memberProduct.limitStores} 家`,
+                  `其他站点 ${page.data.boot.memberProduct.siteScopeText}`,
+                ],
+              }
+            : { title: page.data.boot.memberProduct.nameText + '权益', benefits: page.data.boot.memberProduct.coreBenefits })
+          : null,
         accountState: page.data.membership.active ? 'member' : page.data.membership.expired ? 'expired' : 'free',
         packages: !page.data.paymentPendingId && page.data.membershipUpgradeOpen ? page.data.displayMemberProducts.length : 0,
         planIds: !page.data.paymentPendingId && page.data.membershipUpgradeOpen ? page.data.displayMemberProducts.map(item => item.planId) : [],
-        entryActions: page.data.showPurchaseShop && !page.data.paymentPendingId && !page.data.membershipUpgradeOpen ? page.data.membership.active ? ['延长会员', '升级套餐'] : ['开通会员'] : [],
+        entryActions: page.data.showPurchaseShop && !page.data.paymentPendingId && !page.data.membershipUpgradeOpen ? page.data.membership.active ? (page.data.canUpgradeMembership ? ['延长会员', '升级套餐'] : ['延长会员']) : [] : [],
         utilityLinks: 8,
       } : undefined;
       const expectedNotification = notificationTestPreview ? {

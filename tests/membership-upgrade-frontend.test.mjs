@@ -38,25 +38,26 @@ test('expired membership starts at confirmation-time estimate rather than extend
   assert.equal(value.extensionText, '本次开通 30 天');
 });
 
-test('free and expired accounts can open, refresh and close member plans without invoking payment', () => {
+test('free and expired accounts show member plans directly, keep them open on close/refresh, and block upgrade/pending overrides without invoking payment', () => {
   for (const expired of [false, true]) {
     const { page, boot, rt } = account(false);
     if (expired) boot.membership.expiresAt = '2020-01-01T00:00:00Z';
     page.applyBoot(boot);
     assert.equal(page.data.showPurchaseShop, true);
-    assert.equal(page.data.membershipUpgradeOpen, false);
-    page.onOpenMembershipRenew();
     assert.equal(page.data.membershipUpgradeOpen, true);
-    assert.equal(page.data.selectedPlanId, products[0].planId);
+    assert.equal(page.data.selectedPlanId, 'member_365d');
+    assert.equal(page.data.purchaseMode, 'purchase');
     page.applyBoot(boot);
-    assert.equal(page.data.membershipUpgradeOpen, true, 'a refresh must not collapse a plan the user is considering');
+    assert.equal(page.data.membershipUpgradeOpen, true, 'a refresh must keep plans open for non-members');
     page.onCloseMembershipUpgrade();
-    assert.equal(page.data.membershipUpgradeOpen, false);
+    assert.equal(page.data.membershipUpgradeOpen, true, 'non-members cannot collapse the unlocked plans');
     page.onOpenMembershipUpgrade();
-    assert.equal(page.data.membershipUpgradeOpen, false, 'only an active member can use the upgrade mode');
+    assert.equal(page.data.purchaseMode, 'purchase', 'only an active member can use the upgrade mode');
+    const beforeDisplay = page.data.displayMemberProducts.map(item => item.planId);
     page.setData({ paymentPendingId: 'existing-order' });
     page.onOpenMembershipRenew();
-    assert.equal(page.data.membershipUpgradeOpen, false, 'an unresolved order still blocks new purchase choices');
+    assert.equal(page.data.purchaseMode, 'purchase', 'an unresolved order still blocks new purchase choices');
+    assert.deepEqual(page.data.displayMemberProducts.map(item => item.planId), beforeDisplay);
     assert.equal(rt.calls.length, 0, 'opening plans performs neither purchase nor extra reads');
   }
 });
@@ -404,15 +405,21 @@ test('renewal can select the weekly package, while pending orders cannot be repl
   assert.equal(page.data.membershipUpgradeOpen, true);
 });
 
-test('free accounts cannot trigger the paid-member upgrade entry and switching accounts closes it', () => {
+test('free accounts cannot trigger the paid-member upgrade entry and switching accounts resets upgrade mode', () => {
   const { page, boot } = account(false);
   page.onOpenMembershipUpgrade();
-  assert.equal(page.data.membershipUpgradeOpen, false);
+  assert.equal(page.data.membershipUpgradeOpen, true);
   assert.equal(page.data.purchaseMode, 'purchase');
   const active = account();
   active.page.onOpenMembershipUpgrade();
-  active.page.applyBoot({ ...boot, identity: { userKey: 'another-account' } });
+  assert.equal(active.page.data.membershipUpgradeOpen, true);
+  assert.equal(active.page.data.purchaseMode, 'upgrade');
+  active.page.applyBoot({ ...boot, identity: { userKey: 'another-active-account' }, membership: { ...boot.membership, active: true } });
   assert.equal(active.page.data.membershipUpgradeOpen, false);
+  assert.equal(active.page.data.purchaseMode, 'renew');
+  active.page.onOpenMembershipUpgrade();
+  active.page.applyBoot({ ...boot, identity: { userKey: 'another-free-account' } });
+  assert.equal(active.page.data.membershipUpgradeOpen, true);
   assert.equal(active.page.data.purchaseMode, 'purchase');
 });
 

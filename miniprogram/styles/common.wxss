@@ -311,6 +311,10 @@ view, text, button, input, textarea, image, scroll-view, picker { box-sizing: bo
   from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.97); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
+@keyframes product-settle {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
 @keyframes skeleton-pulse {
   50% { opacity: 0.5; }
 }
@@ -328,6 +332,13 @@ view, text, button, input, textarea, image, scroll-view, picker { box-sizing: bo
   .ui-chevron { transition: transform var(--dur) var(--ease-out); }
   .skeleton-line, .skeleton-bar { animation: skeleton-pulse 1.2s ease-in-out 3; }
   .ui-live-dot { animation: stock-breathe 2.8s ease-in-out infinite; }
+  .ui-product-enter { animation: product-settle var(--dur-sheet) var(--ease-out) both; }
+  .ui-stagger-item { animation: panel-appear var(--dur) var(--ease-out) both; }
+  .ui-stagger-1 { animation-delay: calc(var(--dur-fast) / 3 * 1); }
+  .ui-stagger-2 { animation-delay: calc(var(--dur-fast) / 3 * 2); }
+  .ui-stagger-3 { animation-delay: calc(var(--dur-fast) / 3 * 3); }
+  .ui-stagger-4 { animation-delay: calc(var(--dur-fast) / 3 * 4); }
+  .ui-stagger-5 { animation-delay: calc(var(--dur-fast) / 3 * 5); }
 }
 @media (prefers-reduced-motion: reduce) {
   .btn.btn, .ui-action.ui-action, .ui-disclosure.ui-disclosure, .ui-chevron { transition: none; }

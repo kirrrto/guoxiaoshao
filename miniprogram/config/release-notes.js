@@ -8,6 +8,15 @@
 // Keep technical details and complete acceptance records in release documents.
 const RELEASE_NOTES = [
   {
+    version: '4.0.0',
+    title: '全新会员页与界面精修',
+    dateText: '版本记录 · 2026-11-29',
+    highlights: [
+      '开通会员时，切换周卡、月卡、年卡即可在会员卡上对比关注名额与其他站点权益；会员可直接看到剩余天数和正在使用的权益。',
+      '商品图与查询结果加入轻缓的出场动效，并精简了查询中的多余提示。',
+    ],
+  },
+  {
     version: '3.9.6',
     title: '启动提速与提示精简',
     dateText: '版本记录 · 2026-11-28',

@@ -23,7 +23,7 @@
   position: relative;
   overflow: hidden;
   margin: 0 0 var(--sp-12);
-  padding: var(--sp-20);
+  padding: var(--sp-24);
   border: 1px solid var(--pass-edge);
   border-radius: var(--radius-tray);
   background-color: var(--pass);
@@ -31,21 +31,37 @@
   color: var(--pass-text);
 }
 .member-pass-watermark { position: absolute; right: -30px; bottom: -38px; width: 164px; height: 164px; opacity: 0.12; }
+.member-pass-heading { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-12); }
 .member-pass-title { position: relative; font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); }
-.member-pass-benefits { position: relative; display: flex; flex-direction: column; gap: var(--sp-8); margin-top: var(--sp-16); }
-.member-pass-benefit { display: flex; align-items: center; gap: var(--sp-12); line-height: var(--lh-snug); }
-.member-pass-benefit .ui-check { margin: 0 var(--sp-2) var(--sp-2) var(--sp-4); color: var(--pass-gold); }
-.member-vip-cta.btn { position: relative; margin-top: var(--sp-20); }
+.member-pass-plan { position: relative; flex: none; color: var(--pass-gold); font-size: var(--fs-sub); font-weight: 600; }
+.member-unlock-stats {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-12);
+  margin-top: var(--sp-20);
+  padding-top: var(--sp-16);
+  border-top: 1px solid var(--pass-line);
+}
+.member-unlock-stat { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-4); }
+.member-unlock-stat + .member-unlock-stat { padding-left: var(--sp-12); border-left: 1px solid var(--pass-line); }
+.member-unlock-label { color: var(--pass-text-2); font-size: var(--fs-caption); line-height: var(--lh-snug); }
+.member-unlock-value { font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); }
+.member-unlock-value--muted { color: var(--pass-text-2); }
+.member-unlock-unit { color: var(--pass-text-2); font-size: var(--fs-sub); font-weight: 400; }
+.member-unlock-common { position: relative; margin-top: var(--sp-16); color: var(--pass-text-2); font-size: var(--fs-sub); line-height: var(--lh-snug); }
 
 .member-overview { position: relative; display: flex; flex-direction: column; gap: var(--sp-4); }
-.member-renewal { font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); }
-.membership-annual .member-renewal { color: var(--pass-gold); }
+.member-renewal { display: flex; align-items: baseline; gap: var(--sp-4); font-size: var(--fs-sub); font-weight: 400; line-height: var(--lh-tight); }
+.member-renewal-label { color: var(--pass-text-2); font-size: var(--fs-sub); font-weight: 400; }
+.member-renewal-days { font-size: var(--fs-display); font-weight: 600; line-height: var(--lh-tight); }
+.membership-annual .member-renewal-days { color: var(--pass-gold); }
 .member-validity { color: var(--pass-text-2); font-size: var(--fs-sub); }
 .member-delivery-grid {
   position: relative;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-4) var(--sp-32);
+  gap: var(--sp-12) var(--sp-20);
   margin-top: var(--sp-16);
   padding-top: var(--sp-12);
   border-top: 1px solid var(--pass-line);
@@ -74,12 +90,10 @@
 .member-delivery-cell.member-delivery-pressed { opacity: 0.6; }
 .member-delivery-label { color: var(--pass-text-2); font-size: var(--fs-caption); }
 .member-delivery-value { display: flex; align-items: baseline; font-size: var(--fs-headline); font-weight: 600; }
+.member-delivery-value--muted { color: var(--pass-text-2); }
 .member-delivery-total { color: var(--pass-text-2); font-size: var(--fs-sub); font-weight: 400; white-space: pre; }
 .member-delivery-value .ui-chevron { align-self: center; margin-left: var(--sp-8); color: var(--pass-text-2); }
 .member-enhanced { position: relative; margin-top: var(--sp-8); color: var(--pass-text-2); font-size: var(--fs-caption); }
-.member-pass .member-regional-link.ui-action { position: relative; padding-left: 0; color: var(--pass-text); }
-.member-pass .member-regional-link[disabled] { color: var(--pass-text-2); }
-.member-regional-link.member-delivery-pressed { opacity: 0.6; }
 
 .member-delivery-action.btn { margin-bottom: var(--sp-12); }
 .membership-member-actions { display: flex; gap: var(--sp-8); margin: 0 0 var(--sp-12); }

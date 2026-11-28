@@ -98,8 +98,7 @@ test('offer exposure requires native viewport evidence and is deduplicated; rese
   let observerCallback;
   rt.page.createIntersectionObserver = () => ({ relativeToViewport() { return this; }, observe(_id, callback) { observerCallback = callback; }, disconnect() {} });
   rt.page.observeMembershipOffer(); assert.equal(rt.events.length, 0);
-  assert.equal(observerCallback, undefined, 'collapsed free-user entry has no offer to observe');
-  rt.page.onOpenMembershipRenew();
+  assert.equal(typeof observerCallback, 'function', 'free-user entry immediately exposes the offer to observe');
   observerCallback({ intersectionRatio: 0 }); assert.equal(rt.events.length, 0);
   observerCallback({ intersectionRatio: 0.5 }); observerCallback({ intersectionRatio: 0.9 });
   assert.equal(rt.events.filter(item => item.name === 'offer_viewed').length, 1);

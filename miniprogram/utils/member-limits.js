@@ -7,9 +7,12 @@ function selectionLimits(account) {
   const limits = account && account.limits || {};
   return { colors: bounded(limits.alternativeMaxColors), stores: bounded(limits.queryMaxStores, 3, 5) };
 }
-function productBenefit(product, compact = false) {
+function productLimits(product) {
   const limits = product && product.limits || {};
-  const configs = bounded(limits.maxFollows, 3, 5), stores = bounded(limits.maxStoresPerFollow, 3, 5);
+  return { configs: bounded(limits.maxFollows, 3, 5), stores: bounded(limits.maxStoresPerFollow, 3, 5) };
+}
+function productBenefit(product, compact = false) {
+  const { configs, stores } = productLimits(product);
   return compact ? `${configs} 配置 × ${stores} 门店` : `${configs} 个配置 · 每配置 ${stores} 家门店`;
 }
-module.exports = { selectionLimits, productBenefit };
+module.exports = { selectionLimits, productLimits, productBenefit };

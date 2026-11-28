@@ -280,6 +280,13 @@ App({
         return transport;
       }
     }
+    const account = wx.getAccountInfoSync ? wx.getAccountInfoSync() : null;
+    const selfAppid = account && account.miniProgram ? account.miniProgram.appId : null;
+    if (previewSettings.enabled && previewSettings.allowRelease === true && selfAppid === cloudConfig.consumerAppid) {
+      const msg = '独立云服务器连接未就绪（https://flowermean.com），请重新打开小程序后再试';
+      if (generation === this.cloudInitGeneration) this.globalData.cloudError = msg;
+      throw new Error(msg);
+    }
     return this.initWxCloud(generation);
   },
 

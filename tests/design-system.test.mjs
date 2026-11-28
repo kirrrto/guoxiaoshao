@@ -216,9 +216,11 @@ test('motion is limited to state changes and stops for reduced motion', () => {
     'styles/common.wxss · .ui-dialog-enter',
     'styles/common.wxss · .skeleton-line, .skeleton-bar',
     'styles/common.wxss · .ui-live-dot',
+    'styles/common.wxss · .ui-product-enter',
+    'styles/common.wxss · .ui-stagger-item',
   ]);
   const guarded = common.slice(common.indexOf('@media (prefers-reduced-motion: no-preference)'));
-  for (const name of ['.ui-reveal', '.ui-scrim-enter', '.ui-sheet-enter', '.ui-dialog-enter', '.skeleton-line', '.ui-live-dot']) assert.ok(guarded.includes(name), `${name} animates only without a reduced-motion preference`);
+  for (const name of ['.ui-reveal', '.ui-scrim-enter', '.ui-sheet-enter', '.ui-dialog-enter', '.skeleton-line', '.ui-live-dot', '.ui-product-enter', '.ui-stagger-item']) assert.ok(guarded.includes(name), `${name} animates only without a reduced-motion preference`);
   const looping = rules(common).filter(rule => rule.declarations.some(([property,value]) => property === 'animation' && value.includes('infinite')));
   assert.deepEqual(looping.map(rule => rule.selector), ['.ui-live-dot']);
   assert.match(guarded, /\.ui-live-dot\s*\{\s*animation:\s*stock-breathe 2\.8s ease-in-out infinite/);

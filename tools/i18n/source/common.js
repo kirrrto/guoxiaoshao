@@ -1,4 +1,8 @@
 module.exports = {
+  '全新会员页与界面精修': 'Redesigned membership and UI polish',
+  '版本记录 · 2026-11-29': 'Version record · 2026-11-29',
+  '开通会员时，切换周卡、月卡、年卡即可在会员卡上对比关注名额与其他站点权益；会员可直接看到剩余天数和正在使用的权益。': 'Compare watch limits and regional access directly on the pass card when switching plans; active members see days left and active benefits.',
+  '商品图与查询结果加入轻缓的出场动效，并精简了查询中的多余提示。': 'Added gentle entrance motion for product imagery and lookup results, and trimmed extra loading hints.',
   '启动提速与提示精简': 'Faster startup and cleaner status notes',
   '版本记录 · 2026-11-28': 'Version record · 2026-11-28',
   '提升打开速度并延长登录状态保持，切回与再次进入更顺畅。': 'Faster opening and longer sign-in retention for smoother re-entry.',

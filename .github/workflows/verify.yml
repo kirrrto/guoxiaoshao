@@ -72,7 +72,7 @@ jobs:
         shell: bash
         run: |
           node tools/ui-preview/build.mjs --out output/ci-ui-v360-tabs
-          node tools/ui-preview/check-v360.mjs output/ci-ui-v350 output/ci-ui-v360-tabs output/ci-ui-v360-report.json
+          node tools/ui-preview/check-retail-preview.mjs output/ci-ui-v350 output/ci-ui-v360-tabs output/ci-ui-v360-report.json
       - name: Verify membership, stock details, authorization prompts and operator screens
         shell: bash
         run: |

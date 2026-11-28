@@ -3,6 +3,17 @@
 // Keep {0}, {1}, … aligned with the original order of values.
 module.exports = {
   '其他站点可查阅': 'Check stock in other regions',
+  '可查阅': 'Included',
+  '不含': 'Not included',
+  '升级解锁': 'Upgrade',
+  '关注配置': 'Watches',
+  '每配置门店': 'Stores each',
+  '家': 'stores',
+  '天': 'days',
+  '其他站点，可查阅，前往查看': 'Regional stores included. Open Regional stores',
+  '其他站点，升级解锁': 'Regional stores. Upgrade to unlock',
+  '库存查询不扣次 · 含开售 30 天内新品': 'Credit-free searches · Includes first 30 days after launch',
+  '果小哨会员 · {0}，{1} 个配置，每配置 {2} 家门店，其他站点{3}': 'Guoxiaoshao membership · {0}, {1} configurations, {2} stores each, regional stores {3}',
   '查看其他站点': 'View regional stores',
   '{0}权益': '{0} benefits',
   '库存查询不扣次，含开售 30 天内新品': 'Credit-free searches, including the first 30 days after launch',

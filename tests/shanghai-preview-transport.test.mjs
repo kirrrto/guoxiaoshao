@@ -210,3 +210,24 @@ test('query page formats unknown store reasons as strings without rendering [obj
   assert.equal(byStore.R578.reason, 'transport_error');
   page.onUnload();
 });
+
+test('originForPreview treats empty envVersion inside devtools as develop', () => {
+  const devtoolsWx = {
+    getAccountInfoSync: () => ({ miniProgram: { appId: consumerAppid, envVersion: '' } }),
+    getDeviceInfo: () => ({ platform: 'devtools' }),
+  };
+  assert.equal(originForPreview(settings, devtoolsWx), origin);
+});
+
+test('consumer app does not fall back to wx.cloud when direct HTTPS config applies to consumerAppid', async () => {
+  let cloudCalls = 0;
+  const rt = runtime(undefined, { realApi: true });
+  rt.wx.getAccountInfoSync = () => ({ miniProgram: { appId: consumerAppid, envVersion: '' } });
+  rt.wx.cloud = {
+    init: async () => { cloudCalls++; },
+    Cloud: class { init() { cloudCalls++; return Promise.resolve(); } },
+  };
+  rt.load('app.js');
+  await assert.rejects(rt.app.ensureCloud(), /flowermean\.com/);
+  assert.equal(cloudCalls, 0);
+});

@@ -1,9 +1,10 @@
 {
   "miniprogramRoot": "miniprogram/",
   "watchOptions": {
-    "ignore": ["output/**"]
+    "ignore": [
+      "output/**"
+    ]
   },
-  "cloudfunctionRoot": "cloudfunctions/",
   "setting": {
     "urlCheck": true,
     "es6": true,
@@ -56,7 +57,10 @@
   "packOptions": {
     "ignore": [],
     "include": [
-      { "type": "file", "value": "theme.json" }
+      {
+        "value": "theme.json",
+        "type": "file"
+      }
     ]
   },
   "editorSetting": {

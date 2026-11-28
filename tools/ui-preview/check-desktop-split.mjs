@@ -36,7 +36,7 @@ function measure({ route, scenario }) {
     const selection = box('.selection-card'), editor = box('.config-sheet-panel');
     const result = box('.query-result-card'), empty = box('.query-result-empty');
     if (scenario === 'free') {
-      checks.initial = Boolean(selection && !result && (wide ? beside(selection, empty) : !empty));
+      checks.initial = Boolean(selection && !result && !empty && (!wide || selection.right <= root.left + root.width * 0.5));
     } else if (scenario === 'member') {
       checks.selectionAndResults = wide ? beside(selection, result) : Boolean(selection && result && selection.bottom <= result.top + 1);
     } else {

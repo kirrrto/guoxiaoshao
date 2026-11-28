@@ -155,10 +155,10 @@ test('partial availability shows only purchasable plans and keeps the rest out o
   page.applyBoot(bootWith(products));
   assert.equal(page.data.showPurchaseShop, true);
   assert.deepEqual(page.data.displayMemberProducts.map(p => p.planId), ['member_7d', 'member_365d']);
-  assert.equal(page.data.selectedPlanId, 'member_7d');
+  assert.equal(page.data.selectedPlanId, 'member_365d');
   assert.equal(page.data.boot.paymentReady, true);
   page.onSelectMemberProduct({ currentTarget: { dataset: { planId: 'member_30d' } } });
-  assert.equal(page.data.selectedPlanId, 'member_7d', 'blocked plan is not selectable');
+  assert.equal(page.data.selectedPlanId, 'member_365d', 'blocked plan is not selectable');
 });
 
 test('available plans still reach the official virtual payment controller after consent', async () => {
