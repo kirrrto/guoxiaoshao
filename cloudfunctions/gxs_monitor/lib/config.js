@@ -54,6 +54,7 @@ const DEFAULTS = Object.freeze({
     templateIds: {},
     templateTitle: '',
     contentMode: 'stock_status',
+    restockConfirmation: 'confirm',
     cooldownMinutes: 30,
     maxEventAgeSeconds: 120,
     page: 'pages/follow/index',
@@ -286,6 +287,7 @@ function validateConfig(config) {
   if (config.notifications.enabled && !templates.restock) invalid('notifications.templateIds.restock');
   if (typeof config.notifications.templateTitle !== 'string' || config.notifications.templateTitle.length > 50 || /[\x00-\x1f\x7f]/.test(config.notifications.templateTitle)) invalid('notifications.templateTitle');
   if (!['stock_status', 'watch_item'].includes(config.notifications.contentMode)) invalid('notifications.contentMode');
+  if (!['confirm', 'immediate'].includes(config.notifications.restockConfirmation)) invalid('notifications.restockConfirmation');
   // Product, store and time are required; status and quantity are optional (null omits them).
   const validateFields = (fields, path, quantityPattern) => {
     const optional = (key, pattern) => fields[key] === null || fields[key] === undefined || pattern.test(fields[key]);

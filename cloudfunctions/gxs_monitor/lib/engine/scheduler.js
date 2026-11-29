@@ -259,7 +259,7 @@ function createScheduler(options) {
     const retryAfterSec = record.retryAfter ? Number(record.retryAfter) : NaN;
     const retryAfterMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec * 1000
       : record.retryAfter && Number.isFinite(Date.parse(record.retryAfter)) ? Math.max(0, Date.parse(record.retryAfter) - nowMs) : null;
-    if (status === 429 || status === 503) {
+    if (status === 429 || status === 503 || status === 541) {
       trip(nowMs, `http_${status}`, retryAfterMs);
       return;
     }

@@ -33,8 +33,8 @@
     },
     {
       "path": "config.js",
-      "bytes": 26063,
-      "sha256": "e82b685731f76d65367a6d891a8f9ee6a691da5835e880cb717a358e8f0f4623"
+      "bytes": 26229,
+      "sha256": "2306009012e07c5a67bc2c3162498dc0cfec855eecbf58bab8e26bcb338fa917"
     },
     {
       "path": "connection.js",
@@ -53,8 +53,8 @@
     },
     {
       "path": "engine/collector.js",
-      "bytes": 35742,
-      "sha256": "99c0c506fc1da1f0e19556e5b444b23dbce8788eb4aa0d425e402d2579dc20af"
+      "bytes": 37280,
+      "sha256": "c352879ea04be4d2fe88b99112409412302cd73048a831a071b1c9437a50faa2"
     },
     {
       "path": "engine/current-availability.js",
@@ -73,8 +73,8 @@
     },
     {
       "path": "engine/guarded-pickup.js",
-      "bytes": 6907,
-      "sha256": "26778781dbb7116e7ef67f0987a33478a30810104730819b810ff0654c2b53e5"
+      "bytes": 6994,
+      "sha256": "454e81e70f0a9b8198187989b9269ad1eb0be64348158536d395cf77a45e23f6"
     },
     {
       "path": "engine/lease.js",
@@ -88,8 +88,8 @@
     },
     {
       "path": "engine/notifier.js",
-      "bytes": 23523,
-      "sha256": "5990729670bc83fd296a6f68d621c3ef14fd3304c68af04ff823b7a24078067e"
+      "bytes": 23793,
+      "sha256": "515970ec41d9560e2b1d5703b0fd984104b1d7632ad77d6184b42b5cf91bb83e"
     },
     {
       "path": "engine/observation-day.js",
@@ -98,8 +98,8 @@
     },
     {
       "path": "engine/observation-health.js",
-      "bytes": 2205,
-      "sha256": "f025f0fee56b3436db8195b3b2ce4f2a2ab14cdc32f0dd7128d6dc31e8a31f8f"
+      "bytes": 3041,
+      "sha256": "1a146ab2e7f0dc8611a8de77a41b1c61cd7b606b6c7042e0d767b5686a3f3d52"
     },
     {
       "path": "engine/observations.js",
@@ -118,8 +118,8 @@
     },
     {
       "path": "engine/scheduler.js",
-      "bytes": 34437,
-      "sha256": "17638eed493758262b151d5de83c6588249a655c0f3587b3fbae7051ff407e67"
+      "bytes": 34455,
+      "sha256": "7ac1b6f3721164b997dd96d5d34c46c87a28ac5781f77d1b58b59accb74b85cb"
     },
     {
       "path": "engine/wechat-sender.js",
@@ -228,8 +228,8 @@
     },
     {
       "path": "repo/query-target.js",
-      "bytes": 4105,
-      "sha256": "4db6f339a89c848808b85b060b6cc9075b763267b3a6d1042246656875542081"
+      "bytes": 4515,
+      "sha256": "83420a232f5d350eee23f907aa8dc6182f26cfd95da80cda042506ecd9d5c066"
     },
     {
       "path": "repo/subscription-credit-ledger.js",
@@ -243,8 +243,8 @@
     },
     {
       "path": "repo/upstream-guard.js",
-      "bytes": 12353,
-      "sha256": "126b477f25a5e5c4fd24595fa1f6d85a8d274b0215ed80717016ab7260177d74"
+      "bytes": 12340,
+      "sha256": "8afd6346113af13e766139021e08cafc7ec24451da2058e3865c9365eaaab1d2"
     },
     {
       "path": "rules/access.js",

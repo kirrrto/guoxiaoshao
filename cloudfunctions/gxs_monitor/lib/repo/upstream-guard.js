@@ -67,7 +67,7 @@ function upstreamGuardMethods(run, { readUpstreamBreaker } = {}) {
       const breakerId = prefix + 'upstream_breaker';
       const breaker = await tx.get(C.config, breakerId) || { _id: breakerId, generation: 0, trips: 0 };
       if (breaker.until > nowMs) return { allowed: false, reason: 'upstream_paused', retryAt: breaker.until };
-      if (breaker.probeUntil > nowMs) return { allowed: false, reason: 'upstream_paused', retryAt: breaker.probeUntil };
+      if (breaker.probeUntil > nowMs) return { allowed: false, reason: 'upstream_paused', retryAt: breaker.probeUntil, probeInFlight: true };
       if (selectWatchedParts && runtime?.collector?.enabled !== true) return { allowed: false, reason: 'collector_disabled', retryAt: 0 };
       const date = dayKey(now);
       const id = prefix + `collector_budget_${date}`;
@@ -154,7 +154,7 @@ function upstreamGuardMethods(run, { readUpstreamBreaker } = {}) {
           return { paused: Boolean(state.until && !ownsProbe) };
         }
         const failures = (state.failures || []).filter(at => at > nowMs - 60000).concat(nowMs).slice(-5);
-        const immediate = record.httpStatus === 429 || record.httpStatus === 503 || Boolean(token && token.market && record.httpStatus === 541);
+        const immediate = record.httpStatus === 429 || record.httpStatus === 503 || record.httpStatus === 541;
         if (!immediate && !ownsProbe && failures.length < 5) {
           await tx.put(C.config, { ...state, failures, updatedAt: now });
           return { paused: Boolean(state.until), retryAt: state.until || null };

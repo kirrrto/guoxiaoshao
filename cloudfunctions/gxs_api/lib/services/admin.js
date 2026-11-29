@@ -151,6 +151,35 @@ async function capacity(ctx) {
     }
   }
   const classified = reuse.freshTargets + reuse.reusedTargets;
+  const safeInt = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const cf = collector && collector.observationHealth && typeof collector.observationHealth === 'object'
+    && collector.observationHealth.customerFreshness && typeof collector.observationHealth.customerFreshness === 'object'
+    && !Array.isArray(collector.observationHealth.customerFreshness)
+    ? collector.observationHealth.customerFreshness : null;
+  const customerFreshness = cf ? {
+    thresholdMs: safeInt(cf.thresholdMs),
+    freshGroups: safeInt(cf.freshGroups),
+    staleGroups: safeInt(cf.staleGroups),
+    unknownGroups: safeInt(cf.unknownGroups),
+  } : null;
+  const cov = collector && collector.coverage && typeof collector.coverage === 'object' && !Array.isArray(collector.coverage)
+    ? collector.coverage : null;
+  const followCoverage = cov ? {
+    activeFollows: safeInt(cov.activeFollows),
+    retiredFollows: safeInt(cov.retiredFollows),
+    memberEligibleFollows: safeInt(cov.memberEligibleFollows),
+    inactiveOrExpiredFollows: safeInt(cov.inactiveOrExpiredFollows),
+    cnGroups: safeInt(cov.cnGroups),
+    cnUniqueTargets: safeInt(cov.cnUniqueTargets),
+    regionalTargets: safeInt(cov.regionalTargets),
+  } : null;
+  const rawStats = collector && collector.stats && typeof collector.stats === 'object' && !Array.isArray(collector.stats)
+    ? collector.stats : null;
+  const observationCounts = rawStats && safeInt(rawStats.observations) !== null ? {
+    total: safeInt(rawStats.observations),
+    known: safeInt(rawStats.knownObservations),
+    unknown: safeInt(rawStats.unknownObservations),
+  } : null;
   return {
     mode: ctx.config.collector.budgetMode,
     maxRequestsPerMinute: ctx.config.collector.maxRequestsPerMinute,
@@ -160,6 +189,9 @@ async function capacity(ctx) {
     plannedIntervalSeconds: collector && finite(collector.intervalMs) !== null ? collector.intervalMs / 1000 : null,
     normalCadenceSeconds, configuredNormalRequestsPerDay, autoRequestsPerDay,
     aboveAutoCapacity: configuredNormalRequestsPerDay === null ? null : configuredNormalRequestsPerDay > autoRequestsPerDay,
+    customerFreshness,
+    followCoverage,
+    observationCounts,
     todayReservations: { date: today, available: Boolean(day), total, auto, manual, unclassified, sourceSplitComplete },
     tokenSnapshot: stored ? { recordedAt, tokens: lanes(stored.tokens), burstCapacity: lanes(stored.capacities), refillPerSecond: lanes(stored.rates, 1000) } : null,
     recentQueryReuse: { since, sampleLimit: INSIGHT_LIMIT, sampledRecords: queries.length, truncated: queries.length >= INSIGHT_LIMIT,

@@ -42,7 +42,13 @@ function queryTargetMethods(run) {
       // switches to continuous capacity. Retire only that old daily-cap wait;
       // the new owner still passes the current capacity and circuit guards.
       const retiredDailyWait = budgetMode === 'continuous' && current && ['daily_budget', 'auto_budget_reserved'].includes(current.reason);
-      if (current && current.deferUntil > now && !retiredDailyWait) return { deferred: true, reason: current.reason, retryAt: current.deferUntil };
+      let retiredBreakerWait = false;
+      if (current && current.deferUntil > now && current.reason === 'upstream_paused') {
+        const breakerId = (market ? 'market_' + market + '_' : '') + 'upstream_breaker';
+        const breaker = await tx.get(C.config, breakerId);
+        retiredBreakerWait = Boolean(breaker && !(breaker.until > now) && !(breaker.probeUntil > now));
+      }
+      if (current && current.deferUntil > now && !retiredDailyWait && !retiredBreakerWait) return { deferred: true, reason: current.reason, retryAt: current.deferUntil };
       if (current && current.ownerId && current.leaseUntil > now) return { busy: true, retryAt: Math.min(current.leaseUntil, now + 1000) };
       await tx.put(C.config, { _id: id, kind: 'query_target', ownerId, leaseUntil: now + leaseMs,
         expiresAt: new Date(now + 86400000).toISOString(), updatedAt: nowIso });

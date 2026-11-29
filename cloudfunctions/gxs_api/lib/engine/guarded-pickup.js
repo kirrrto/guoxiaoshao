@@ -34,7 +34,7 @@ function serialiseAdmission(repo, market, task, waitMs) {
 }
 
 async function guardedPickup({ repo, config, clock, fetchImpl, storeNumber, partNumbers, products = null, timeoutMs, market = null, source = 'manual', previewUser = null, regionalQuery = null, beforeRequest = async () => true, watchDemand, onBudget = () => {}, remainingMs = () => Infinity }) {
-  const denied = (reason, retryAt) => ({ record: { httpStatus: null, budgetDenied: true, retryAt, error: { message: reason }, elapsedMs: 0 }, observations: partNumbers.map(partNumber => ({ storeNumber, partNumber, status: 'unknown', quote: null, storeName: null, productTitle: null, observedAt: clock().toISOString(), reason: { code: reason, message: '暂缓查询，请稍后重试' } })) });
+  const denied = (reason, retryAt, extra = null) => ({ record: { httpStatus: null, budgetDenied: true, retryAt, ...(extra || {}), error: { message: reason }, elapsedMs: 0 }, observations: partNumbers.map(partNumber => ({ storeNumber, partNumber, status: 'unknown', quote: null, storeName: null, productTitle: null, observedAt: clock().toISOString(), reason: { code: reason, message: '暂缓查询，请稍后重试' } })) });
   if (remainingMs() <= 1000) return denied('request_cancelled', clock().getTime() + 1000);
   if (market === null && partNumbers.some(isRetiredPartNumber)) return denied('product_retired', 0);
   if (market !== null) {
@@ -71,7 +71,7 @@ async function guardedPickup({ repo, config, clock, fetchImpl, storeNumber, part
   if (!budget) return denied('request_cancelled', clock().getTime() + 1000);
   const { watchedParts, ...usage } = budget;
   if (!['no_active_watch', 'collector_disabled'].includes(budget.reason)) onBudget(watchedParts ? usage : budget);
-  if (!budget.allowed) return denied(budget.reason, budget.retryAt);
+  if (!budget.allowed) return denied(budget.reason, budget.retryAt, budget.probeInFlight ? { probeInFlight: true } : null);
   if (!demand && !await beforeRequest()) return denied('request_cancelled', clock().getTime() + 1000);
   if (demand) {
     if (!Array.isArray(watchedParts) || !watchedParts.length) return denied('watch_check_unavailable', clock().getTime() + 1000);

@@ -48,7 +48,8 @@ function createCollector({ repo, fetchImpl, clock = () => new Date(), log = cons
   let stopping = false;
   let budget = { allowed: true, reason: null, minuteCount: 0, dayCount: 0 };
   let cadenceInfo = { cadenceMode: 'adaptive', targetPeriodMs: 0, budgetIntervalMs: 0, autoSharePercent: 80 };
-  const stats = { batches: 0, observations: 0, events: 0, tasks: 0, sent: 0, lastBatchAt: null,
+  let coverageInfo = { activeFollows: 0, retiredFollows: 0, memberEligibleFollows: 0, inactiveOrExpiredFollows: 0, cnGroups: 0, cnUniqueTargets: 0, regionalTargets: 0 };
+  const stats = { batches: 0, observations: 0, knownObservations: 0, unknownObservations: 0, events: 0, tasks: 0, sent: 0, lastBatchAt: null,
     notificationPasses: 0, notificationEmptyPassesSkipped: 0, notificationConfigReads: 0 };
 
   const lease = createLeaseKeeper({ repo, ownerId, ttlMs: 15000, clock, log });
@@ -159,6 +160,8 @@ function createCollector({ repo, fetchImpl, clock = () => new Date(), log = cons
     if (applied.length && !regional) {
       stats.batches += 1;
       stats.observations += applied.length;
+      stats.knownObservations += applied.filter(result => ['available', 'unavailable', 'ineligible', 'pending'].includes(result.observation?.status)).length;
+      stats.unknownObservations = stats.observations - stats.knownObservations;
       stats.lastBatchAt = clock().toISOString();
     }
     const events = recorded.flatMap(r => r.events).length;
@@ -176,18 +179,24 @@ function createCollector({ repo, fetchImpl, clock = () => new Date(), log = cons
    * never alerted) cannot be "sold out", and "available → sold out for one
    * sample → available" is not a new restock. Returns 'confirmed', 'noise' or 'waiting'.
    */
-  async function confirmation(event, latest) {
+  async function confirmation(event, latest, planningConfig = config) {
     if (isRetiredMainlandTarget(event)) return 'noise';
+    const immediateMainlandRestock = planningConfig?.notifications?.restockConfirmation === 'immediate'
+      && (!event.market || event.market === 'CN');
     const previousWasUnconfirmed = since => event.previousStatusConfirmed === false
       || (event.previousStatusConfirmed == null && since && event.previousKnownAt === since);
-    if (event.type === 'became_unavailable' && previousWasUnconfirmed(event.availableSince)) return 'noise';
+    if (event.type === 'became_unavailable' && !immediateMainlandRestock && previousWasUnconfirmed(event.availableSince)) return 'noise';
     if (['restock_confirmed', 'recovered_available'].includes(event.type) && event.nonAvailableSince && previousWasUnconfirmed(event.nonAvailableSince)
       && await repo.getEvent(`${targetKeyOf(event.storeNumber, event.partNumber, event.market)}|became_unavailable|${event.nonAvailableSince}`)) return 'noise';
     if (!latest || latest.statusSince !== event.detectedAt || latest.status !== event.status) return latest ? 'noise' : 'waiting';
     // Two valid samples must be consecutive. An unknown result interrupts the
     // streak; merely recovering the same last-known status is not confirmation.
     if (latest.unknownSince) return 'waiting';
-    return Date.parse(latest.knownAt) > Date.parse(latest.knownStreakSince || event.detectedAt) ? 'confirmed' : 'waiting';
+    const immediateRestock = immediateMainlandRestock
+      && ['first_seen_available', 'restock_confirmed', 'recovered_available'].includes(event.type);
+    return (immediateRestock
+      ? Date.parse(latest.knownAt) >= Date.parse(latest.knownStreakSince || event.detectedAt)
+      : Date.parse(latest.knownAt) > Date.parse(latest.knownStreakSince || event.detectedAt)) ? 'confirmed' : 'waiting';
   }
 
   async function firstEventPage(since) {
@@ -223,7 +232,7 @@ function createCollector({ repo, fetchImpl, clock = () => new Date(), log = cons
         if (!canPlan() || !await lease.renew()) return { snapshot, more: taskCount > 0 };
         const nextCursor = { detectedAt: event.detectedAt, id: event._id };
         const now = clock();
-        const state = await confirmation(event, latestByKey.get(targetKeyOf(event.storeNumber, event.partNumber, event.market)));
+        const state = await confirmation(event, latestByKey.get(targetKeyOf(event.storeNumber, event.partNumber, event.market)), planningConfig);
         if (state === 'waiting' && now.getTime() - Date.parse(event.detectedAt) <= maxAgeMs) {
           // An event first seen after its old burst window still needs a prompt
           // confirmation. Re-reading it must not renew the quiet window. Keep
@@ -404,7 +413,8 @@ function createCollector({ repo, fetchImpl, clock = () => new Date(), log = cons
   async function refreshTargets() {
     const stored = await repo.getConfig();
     config = mergeConfig(stored);
-    const follows = (await repo.listActiveFollows()).filter(f => !isRetiredMainlandTarget(f));
+    const rawFollows = await repo.listActiveFollows();
+    const follows = rawFollows.filter(f => !isRetiredMainlandTarget(f));
     const users = await loadFollowUsers(repo, follows, clock());
     const ctoParts = [...new Set(follows.map(follow => follow.partNumber).filter(isCtoPartNumber))];
     const ctoProducts = new Map((ctoParts.length ? await repo.getProducts(ctoParts) : []).filter(Boolean).map(product => [product.partNumber, product]));
@@ -427,6 +437,21 @@ function createCollector({ repo, fetchImpl, clock = () => new Date(), log = cons
     }
     marketMonitor.configure(eligible, config);
     const groups = config.collector.enabled ? buildGroups(eligible.filter(follow => !follow.market || follow.market === 'CN'), config.collector.maxPartsPerRequest || 20) : [];
+    let cnUniqueTargets = 0;
+    let regionalTargets = 0;
+    for (const key of plannedWatchers.keys()) {
+      if (key.split('|').length === 2) cnUniqueTargets += 1;
+      else regionalTargets += 1;
+    }
+    coverageInfo = {
+      activeFollows: rawFollows.length,
+      retiredFollows: rawFollows.length - follows.length,
+      memberEligibleFollows: eligible.length,
+      inactiveOrExpiredFollows: follows.length - eligible.length,
+      cnGroups: groups.length,
+      cnUniqueTargets,
+      regionalTargets,
+    };
     // Continuous monitoring in both modes fits the sustainable automatic lane,
     // independent of user count. Bursts still pass the shared admission guard.
     // Explicit daily mode retains the previous resident-mode cadence.
@@ -506,6 +531,7 @@ function createCollector({ repo, fetchImpl, clock = () => new Date(), log = cons
       budget: { ...budget, budgetMode: config.collector.budgetMode, maxRequestsPerMinute: config.collector.maxRequestsPerMinute || 60, maxRequestsPerDay: config.collector.maxRequestsPerDay || 10000 },
       notifications: notificationStatus(),
       markets: marketMonitor.status(),
+      coverage: coverageInfo,
       observationHealth: health,
       stats,
       updatedAt: now.toISOString(),

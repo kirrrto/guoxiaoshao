@@ -141,3 +141,13 @@ test('a future checkpoint cannot keep an unsampled target warming up across cold
     assert.equal(snapshot.targets[0].dueInMs, tomorrow - time, 'the original Retry-After remains in force');
   }
 });
+
+test('collector distinguishes persisted unknown from valid inventory observations', async () => {
+  const f = await setup();
+  const collector = createCollector({ repo: f.repo, fetchImpl: async () => new Response('refused', {status:541}), clock: () => f.state.now,
+    ownerId: 'unknown-metrics', statusEveryMs: 0, log: {info(){},warn(){},error(){}} });
+  const { started } = await collector.step(); await Promise.all(started); await collector.publishStatus();
+  assert.equal(collector.stats.observations,1);
+  assert.equal(collector.stats.knownObservations,0);
+  assert.equal(collector.stats.unknownObservations,1);
+});

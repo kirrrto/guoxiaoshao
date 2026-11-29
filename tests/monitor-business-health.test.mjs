@@ -129,3 +129,17 @@ test('unknown observations and a failed write do not refresh the last durably su
   await Promise.all(scheduler.tick());
   assert.equal(observationHealth({ ...scheduler.snapshot(), mode: 'resident', nowMs: time }).state, 'healthy');
 });
+
+test('customer freshness remains truthful when cadence-aware worker health is healthy', () => {
+  const targets = [target('fresh', now.getTime() - 120000), target('stale', now.getTime() - 120001), target('future', now.getTime() + 1000)];
+  const result = observationHealth({ targets, intervalMs: 100000, mode: 'resident', nowMs: now.getTime() });
+  assert.equal(result.state, 'healthy');
+  assert.deepEqual(result.customerFreshness, { thresholdMs: 120000, freshGroups: 1, staleGroups: 1, unknownGroups: 1 });
+});
+
+test('recent failed or unpersisted observation is unknown even after successful prior sample', () => {
+  const time = now.getTime();
+  const targets = [target('failed', time-30000, {health: {lastPersistedSuccessAt: time-30000, lastFailureAt: time-10000}}), target('write-failed', time-30000, {health: {lastPersistedSuccessAt:time-30000,persistenceFailed:true}})];
+  const h = observationHealth({targets,intervalMs:100000,mode:'resident',nowMs:time});
+  assert.deepEqual(h.customerFreshness,{thresholdMs:120000,freshGroups:0,staleGroups:0,unknownGroups:2});
+});

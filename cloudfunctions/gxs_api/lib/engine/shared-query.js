@@ -39,15 +39,28 @@ async function sharedQueryPickup(ctx, storeNumber, partNumber, deadline, product
   }
   let blockedReason = null, retryAt = 0;
   try {
-    const remaining = Math.max(1, deadline - Date.now());
-    const timeoutMs = Math.max(1, Math.min(remaining, Number(ctx.config.query.upstreamTimeoutMs) || 8000, 12000));
-    const batch = await guardedPickup({ repo: ctx.repo, config: ctx.config, clock: ctx.clock, fetchImpl: ctx.fetchImpl,
-      storeNumber, partNumbers: [partNumber], products: product ? [product] : null, market, previewUser, regionalQuery, timeoutMs, remainingMs: () => Math.max(0, deadline - Date.now()),
-      beforeRequest: async () => Date.now() < deadline });
+    const attemptPickup = () => {
+      const remaining = Math.max(1, deadline - Date.now());
+      const timeoutMs = Math.max(1, Math.min(remaining, Number(ctx.config.query.upstreamTimeoutMs) || 8000, 12000));
+      return guardedPickup({ repo: ctx.repo, config: ctx.config, clock: ctx.clock, fetchImpl: ctx.fetchImpl,
+        storeNumber, partNumbers: [partNumber], products: product ? [product] : null, market, previewUser, regionalQuery, timeoutMs, remainingMs: () => Math.max(0, deadline - Date.now()),
+        beforeRequest: async () => Date.now() < deadline });
+    };
+    let batch = await attemptPickup();
+    // In a multi-store manual query when an old breaker just entered half-open,
+    // the first store claims the recovery probe (setting probeUntil = +30s)
+    // while sibling stores arrive milliseconds later. Wait briefly for that
+    // in-flight probe to finish instead of failing sibling stores for 30s.
+    for (let probeWait = 0; probeWait < 6 && batch.record.budgetDenied && batch.record.probeInFlight && Date.now() + 1200 < deadline; probeWait++) {
+      await sleep(Math.min(250, Math.max(0, deadline - Date.now() - 1000)));
+      batch = await attemptPickup();
+    }
     if (batch.record.budgetDenied) {
       const reason = batch.record.error.message;
       if (!['market_disabled', 'query_cost_changed', 'new_product_restricted'].includes(reason)) blockedReason = reason;
-      retryAt = batch.record.retryAt;
+      retryAt = batch.record.probeInFlight
+        ? Math.min(batch.record.retryAt || 0, ctx.clock().getTime() + 2000)
+        : batch.record.retryAt;
       return { ...batch, recorded: [] };
     }
     // Preview samples belong only to the caller’s receipt. They cannot update shared stock or trigger alerts.

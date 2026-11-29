@@ -216,3 +216,14 @@ test('a probe that expires while awaiting beforeRequest never fetches or reports
   assert.equal(outcomeCalls, 0, 'cancellation is not a successful or failed upstream observation');
   assert.deepEqual(f.repo.tables.get(C.config).get('upstream_breaker'), replacementState);
 });
+
+test('mainland 541 is a source refusal and pauses shared admission immediately, respecting Retry-After', async () => {
+  let calls = 0;
+  const f = createFixture({ config: { collector: { enabled: true } }, fetchImpl: async () => { calls++; return new Response('refused', { status: 541, headers: { 'Retry-After': '180' } }); } });
+  await member(f);
+  const first = ok(await f.call('query.pickup', payload(1)));
+  assert.equal(first.reason, 'upstream_paused');
+  assert.equal(first.retryAfterMs, 180000);
+  assert.equal(ok(await f.call('query.pickup', payload(2))).reason, 'upstream_paused');
+  assert.equal(calls, 1);
+});

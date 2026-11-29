@@ -288,3 +288,14 @@ test('removing a follow drops its group; health keeps measured intervals', async
   h.scheduler.resume();
   assert.equal(h.scheduler.tick().length, 1);
 });
+
+test('a reported 541 opens the scheduler circuit immediately and respects the stated wait', async () => {
+  const h = harness({options:{maxConcurrency:1},upstream:()=>({httpStatus:541,retryAfter:'180'})});
+  h.scheduler.setTargets(buildGroups([{storeNumbers:['R577','R639'],partNumber:'P'}]));
+  await h.runTick();
+  assert.equal(h.calls.length,1);
+  assert.equal(h.scheduler.snapshot().breaker.reason,'http_541');
+  h.advance(30000);
+  await h.runTick();
+  assert.equal(h.calls.length,1);
+});

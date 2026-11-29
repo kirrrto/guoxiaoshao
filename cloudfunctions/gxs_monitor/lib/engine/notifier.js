@@ -238,7 +238,11 @@ function observationSkipReason(task, latest, now, config) {
   const matchingStatus = alertKind(task.eventType) === 'soldout'
     ? ['unavailable', 'ineligible', 'pending'].includes(latest.status) : latest.status === 'available';
   if (latest.statusSince !== (task.stockStatusSince || task.detectedAt) || !matchingStatus) return 'event_superseded';
-  if (latest.unknownSince || !(knownAt > streakSince)) return 'event_unconfirmed';
+  const immediateRestock = config?.notifications?.restockConfirmation === 'immediate'
+    && (!task.market || task.market === 'CN')
+    && alertKind(task.eventType) === 'restock'
+    && task.eventType !== 'current_available';
+  if (latest.unknownSince || !(immediateRestock ? knownAt >= streakSince : knownAt > streakSince)) return 'event_unconfirmed';
   if (config && now.getTime() - knownAt > Math.min(config.collector.continuityGapMs,
     (config.notifications.maxEventAgeSeconds || 120) * 1000)) return 'event_expired';
   return null;
