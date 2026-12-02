@@ -9,6 +9,7 @@ test('privacy summary is available while offline or loading, including older cli
   const rt = runtime(), mine = rt.instance('pages/mine/index.js');
   mine.onPrivacy();
   const summary = rt.messages[0];
+  assert.match(summary.content, /果小哨服务器/);
   assert.match(summary.content, /到期事项/);
   assert.match(summary.content, /订单/);
   assert.match(summary.content, /写入剪贴板/);

@@ -51,6 +51,7 @@ export function inspectNotificationLayout(expected = null) {
   if (expected.loading || !expected.ready || expected.balance < 1) {
     if (starts.some(element => !element.disabled)) errors.push('Fresh send is enabled while unavailable or without quota');
   }
+  if (!expected.ready && root.querySelector('.test-cost')) errors.push('Unconfirmed account balance or fee is visible');
   const expectFeedback = ['accepted', 'uncertain'].includes(expected.status);
   if (expectFeedback && starts.some(element => element.classList.contains('test-primary'))) errors.push('Fresh retest incorrectly competes with the result as a primary action');
   if (expectFeedback && feedback.length !== 2) errors.push('Received/not-received feedback choices are missing');

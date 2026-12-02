@@ -346,10 +346,10 @@ Page(require('../../utils/language').page('markets', {
     const index = Number(e.detail.value);
     const { product, categories, models, colors, variants, areas, stores } = this.data;
     const products = this.products;
-    if (!product) return;
+    if (!product || index === this.data[key + 'Index']) return;
     if (key === 'area') {
       const chosenArea = areas && areas[index];
-      if (chosenArea?.firstStoreId && chosenArea.id !== this.data.area?.id) {
+      if (chosenArea?.firstStoreId) {
         confirmTap();
         this.store = chosenArea.firstStoreId;
         this.clearTarget();
@@ -364,10 +364,12 @@ Page(require('../../utils/language').page('markets', {
     } else if (key === 'variant') option = variants[index];
     else if (key === 'model' && models[index]) {
       const rows = products.filter(row => row.category === product.category && row.model === models[index]);
-      option = rows.find(row => row.color === product.color && row.capacity === product.capacity) || rows[0];
+      const matches = rows.filter(row => row.color === product.color && row.capacity === product.capacity);
+      option = matches.find(row => row.configuration === product.configuration) || matches[0] || rows[0];
     } else if (key === 'color' && colors[index]) {
       const rows = products.filter(row => row.category === product.category && row.model === product.model && row.color === colors[index].id);
-      option = rows.find(row => row.capacity === product.capacity) || rows[0];
+      const matches = rows.filter(row => row.capacity === product.capacity);
+      option = matches.find(row => row.configuration === product.configuration) || matches[0] || rows[0];
     } else if (key === 'store') option = stores[index];
     const field = key === 'store' ? 'store' : 'part';
     if (option && this[field] !== option.id) {

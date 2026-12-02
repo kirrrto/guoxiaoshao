@@ -8,6 +8,16 @@
 // Keep technical details and complete acceptance records in release documents.
 const RELEASE_NOTES = [
   {
+    version: '4.0.3',
+    title: '商品选配与会员购买',
+    dateText: '版本记录 · 2026-12-03',
+    highlights: [
+      '在其他站点切换颜色时，会优先保留已选容量、网络和玻璃配置。',
+      '购买须知可以慢慢读，会员到账后即可查看新的关注名额。',
+      '从微信消息打开提醒测试，可直接查看对应回执。',
+    ],
+  },
+  {
     version: '4.0.2',
     title: '微信提醒测试记录',
     dateText: '版本记录 · 2026-12-02',

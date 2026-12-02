@@ -101,7 +101,7 @@ Page(require('../../utils/language').page('notification-test', {
     this.accountEpoch += 1; this.statusReadEpoch = (this.statusReadEpoch || 0) + 1;
     this.sessionTest = null;
     this.userKey = null; this.pending = null; this.storageKey = null; this.statusLoading = false;
-    this.setData({ busy: false, ready: false, canContinue: false, pendingOther: false,
+    this.setData({ busy: false, loading: false, ready: false, canContinue: false, pendingOther: false,
       test: null, progress: testProgress(null), cost: 1, balance: 0, blocked: false, statusTitle: '', statusNote: '', receiptLabel: '', receiptTime: '', receiptTimeLabel: '', feedbackNote: '', operationNote: '',
       error: errorText({ code: 'notification_test_account_changed' }) });
   },
@@ -141,7 +141,13 @@ Page(require('../../utils/language').page('notification-test', {
     this.statusLoading = true; this.setData({ loading: true, error: null, checkNote: '', operationNote: '正在读取原测试结果…' });
     try {
       let result = await callTest('notificationTest.status', this.routeRequestId ? { requestId: this.routeRequestId } : {});
-      if (this.retired || readEpoch !== this.statusReadEpoch || this.bootstrapOwner() !== bootstrapOwner) return;
+      if (this.retired || readEpoch !== this.statusReadEpoch) return;
+      const currentOwner = this.bootstrapOwner();
+      // Cold startup can finish loading this same account while the receipt is in flight.
+      if ((currentOwner && currentOwner !== result.userKey) || (bootstrapOwner && currentOwner !== bootstrapOwner)) {
+        this.stopChangedAccount();
+        return;
+      }
       this.bindAccount(result.userKey);
       let context = this.accountContext();
       if (!this.pending) {
@@ -196,13 +202,14 @@ Page(require('../../utils/language').page('notification-test', {
   savePending(value, context = this.accountContext()) {
     if (!this.contextCurrent(context)) return false;
     value = { ...value, ownerUserKey: context.owner };
-    this.pending = value;
     try {
       if (!this.storageKey) throw Error('account not ready');
       wx.setStorageSync(this.storageKey, value);
       const saved = wx.getStorageSync(this.storageKey);
-      if (!saved || saved.requestId !== value.requestId || saved.decision !== value.decision) throw Error('not persisted');
+      if (!saved || saved.requestId !== value.requestId || saved.decision !== value.decision || saved.maxCost !== value.maxCost
+        || saved.ownerUserKey !== value.ownerUserKey || saved.templateId !== value.templateId) throw Error('not persisted');
     } catch (e) { throw Error('无法保存测试编号，本次未发起发送。请检查手机存储后重试。'); }
+    this.pending = value;
     return true;
   },
   clearPending(context = this.accountContext()) {

@@ -100,7 +100,15 @@ test('a lost already-prepared response stays recoverable after quote expiry and 
   assert.equal(f.page.data.paymentPendingId, id); assert.equal(f.cashiers.length, 0);
   assert.equal(f.rt.calls.filter(value => value.action === 'member.createOrder').length, 1);
   assert.equal((await f.order(id)).status, 'created');
+  const readsBeforeConfirmation = f.rt.calls.filter(value => value.action === 'user.bootstrap').length;
   f.remotePaid(id, 1499); await f.page.onCheckPayment();
+  assert.equal(f.rt.calls.filter(value => value.action === 'user.bootstrap').length, readsBeforeConfirmation + 1);
+  assert.equal(f.page.data.boot.member, true);
+  assert.equal(f.page.data.boot.limits.maxFollows, 4);
+  assert.equal(f.page.data.boot.limits.maxStoresPerFollow, 4);
+  assert.equal(f.page.data.membership.enhanced, true);
+  assert.equal(f.page.isAuthorizationAccountCurrent(), true);
+  assert.notEqual(f.page.data.reminderCenterStatus, '会员可开启持续提醒');
   assert.equal(f.page.data.paymentPendingId, ''); assert.equal(f.page.data.membership.active, true);
   assert.equal((await f.order(id)).amountFen, 1499); assert.equal((await f.order(id)).status, 'fulfilled');
   assert.equal(f.cashiers.length, 0); assert.equal(f.network.filter(route => route === '/sns/jscode2session').length, 1);

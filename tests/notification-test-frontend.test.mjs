@@ -108,6 +108,58 @@ test('declined native authorization and unavailable local storage never initiate
   assert.equal(rt.calls.filter(call => call.action === 'notificationTest.send').length, 0);
 });
 
+test('a cold message entry accepts the matching identity hydrated while reading its receipt', async () => {
+  const f = await notificationFixture();
+  const requestId = 'cold-message-entry-001';
+  await f.authorize(requestId); ok(await f.call('notificationTest.send', { requestId }));
+  const wait = deferred();
+  const rt = runtime(async (action, payload) => { await wait.promise; return ok(await f.call(action, payload)); });
+  const page = rt.instance('pages/notification-test/index.js');
+  const opening = page.onLoad({ requestId });
+  await page.onShow();
+  rt.app.globalData.bootstrap = { identity: { userKey: userKeyOf() } };
+  wait.resolve(); await opening; await new Promise(setImmediate);
+  assert.equal(page.data.ready, true);
+  assert.equal(page.data.test.requestId, requestId);
+  assert.equal(page.data.receiptLabel, '此消息对应的测试');
+  assert.equal(page.data.test.feedback, null);
+  assert.ok(rt.calls.every(row => row.action === 'notificationTest.status'));
+});
+
+test('a different identity arriving during cold start cannot display the previous receipt', async () => {
+  const wait = deferred();
+  const rt = runtime(() => wait.promise);
+  const page = rt.instance('pages/notification-test/index.js');
+  const reading = page.onLoad(); await page.onShow();
+  rt.app.globalData.bootstrap = { identity: { userKey: 'new-owner' } };
+  wait.resolve({ userKey: 'old-owner', ready: true, test: { status: 'accepted', requestId: 'old-receipt' } });
+  await reading;
+  assert.equal(page.data.test, null);
+  assert.equal(page.data.ready, false);
+  assert.equal(page.data.loading, false);
+  assert.match(page.data.error, /微信账号已变化/);
+});
+
+test('a failed storage write after consent cannot resume an unrecorded decision', async () => {
+  const { f, rt, page } = await opened();
+  const save = rt.wx.setStorageSync;
+  rt.wx.setStorageSync = (key, value) => {
+    if (value?.decision === 'accept') throw Error('full');
+    save(key, value);
+  };
+  await page.onStart();
+  assert.match(page.data.error, /无法保存/);
+  await page.onContinue();
+  assert.equal(page.data.canContinue, false);
+  assert.equal(f.messages.length, 0);
+  assert.equal(page.data.balance, 2);
+  assert.ok(rt.calls.every(row => row.action === 'notificationTest.status'));
+  rt.wx.setStorageSync = save;
+  await page.onStart();
+  assert.equal(f.messages.length, 1);
+  assert.equal(page.data.balance, 1);
+});
+
 test('a member with no finite quota cannot bypass the test cost', async () => {
   const { page, f, prompts } = await opened({ member: true, credits: 0 });
   await page.onStart();

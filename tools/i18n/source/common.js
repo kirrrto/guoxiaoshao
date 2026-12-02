@@ -1,4 +1,9 @@
 module.exports = {
+  '商品选配与会员购买': 'Product options and membership checkout',
+  '版本记录 · 2026-12-03': 'Version record · 2026-12-03',
+  '在其他站点切换颜色时，会优先保留已选容量、网络和玻璃配置。': 'When you change the finish at a regional store, your storage, connectivity and glass options are kept when available.',
+  '购买须知可以慢慢读，会员到账后即可查看新的关注名额。': 'Take your time reviewing the purchase terms. Your new watch limits appear once membership is confirmed.',
+  '从微信消息打开提醒测试，可直接查看对应回执。': 'Open a test notification from WeChat to view its receipt.',
   '微信提醒测试记录': 'WeChat notification test history',
   '再次打开「体验微信提醒」，可以看出回执属于上一次测试。': 'When you reopen the notification test, the page identifies the result from your previous test.',
   '回执显示有记录的北京时间，方便核对微信「服务通知」里的消息。': 'When available, the recorded time is shown in Beijing time so you can match the test to a message in WeChat Service Notifications.',

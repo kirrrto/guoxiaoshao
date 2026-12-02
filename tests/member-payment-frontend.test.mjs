@@ -522,21 +522,23 @@ test('refunded or expired fulfilled orders are resolved without saying a new mem
 test('account page applies server-confirmed membership, invalidates caches and retains the result when record refresh fails', async () => {
   let pageDefinition, pendingPayment;
   const invalidated = [], storage = new Map();
+  const confirmedMember = { ...member, planId: 'member_7d', limits: { maxFollows: 3, maxStoresPerFollow: 3 } };
+  let accountReads = 0;
   const wx = { getDeviceInfo: () => ({ platform: 'ios' }), canIUse: () => true,
     getStorageSync: key => storage.get(key), setStorageSync: (key, value) => storage.set(key, value), removeStorageSync: key => storage.delete(key),
     login: o => o.success({ code: 'login' }), requestVirtualPayment: o => { pendingPayment = o; },
     showModal: o => o.success({ confirm: true, cancel: false }) };
   const call = async (action, payload) => {
     if (action === 'member.createOrder') return { ok: true, order: { orderId: payload.orderId }, payment: signed };
-    if (action === 'member.checkOrder') return { order: { orderId: payload.orderId, status: 'fulfilled', fulfilledAt: '2026-09-20T00:00:00Z' }, membership: member };
+    if (action === 'member.checkOrder') return { order: { orderId: payload.orderId, status: 'fulfilled', fulfilledAt: '2026-09-20T00:00:00Z' }, membership: confirmedMember };
     throw Error('offline');
   };
   const source = path.resolve('miniprogram/pages/mine/index.js');
-  const store = { invalidateBootstrap: () => invalidated.push('bootstrap'), invalidateFollows: () => invalidated.push('follows'), publishQuota() {}, subscribeQuota: () => () => {} };
+  const store = { getBootstrap: async () => { accountReads++; throw Error('offline'); }, invalidateBootstrap: () => invalidated.push('bootstrap'), invalidateFollows: () => invalidated.push('follows'), publishQuota() {}, subscribeQuota: () => () => {} };
   vm.runInNewContext(fs.readFileSync(source, 'utf8'), { wx, Page: value => { pageDefinition = value; },
     require: name => name.endsWith('/api') ? { call } : name.endsWith('/store') ? store : isolatedAccountUi(name, wx) || require(path.resolve(path.dirname(source), name)) });
   const page = { ...pageDefinition, data: structuredClone(pageDefinition.data), setData(patch) { Object.assign(this.data, patch); } };
-  page.applyBoot({ identity: { userKey: 'page-account' }, membership: free, memberProduct: product, collector: { state: 'not_deployed' }, quota: { tasksDoneToday: [] }, limits: { maxFollows: 3 }, tasks: [], followCount: 0 });
+  page.applyBoot({ identity: { userKey: 'page-account' }, membership: free, memberProduct: product, collector: { state: 'not_deployed' }, quota: { tasksDoneToday: [] }, limits: { maxFollows: 0, maxStoresPerFollow: 3 }, tasks: [], followCount: 0 });
   assert.deepEqual(invalidated, ['follows'], 'first account confirmation discards unowned follow caches');
   invalidated.length = 0;
   page.data.ready = true; await page.paymentController.show();
@@ -545,6 +547,11 @@ test('account page applies server-confirmed membership, invalidates caches and r
   const buying = page.onBuyMembership(); await tick(); assert.equal(page.data.membership.active, false);
   pendingPayment.success({}); await buying;
   assert.equal(page.data.membership.expiresAt, member.expiresAt); assert.equal(page.data.membership.active, true);
+  assert.equal(page.data.boot.member, true);
+  assert.equal(page.data.boot.limits.maxFollows, 3);
+  assert.equal(page.accountSnapshot.membership.active, true);
+  assert.notEqual(page.data.reminderCenterStatus, '会员可开启持续提醒');
+  assert.equal(accountReads, 1, 'restore the verified account for native reminder authorization');
   assert.deepEqual(invalidated, ['bootstrap', 'follows']); assert.match(page.data.ordersError, /加载失败/);
 });
 

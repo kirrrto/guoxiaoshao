@@ -928,6 +928,25 @@ test('US region labels, DST store local timestamps and English notification avai
   page.onUnload();
 });
 
+test('confirming regional pickers retains the exact iPad and receipt; changing only finish preserves the glass and connectivity', async () => {
+  const { page, rt } = await setup({}, { market: 'US', partNumber: 'ME6C4LL/A', storeNumber: 'R077' });
+  const choose = (field, index) => page.onChoice({ ...tap({ field }), detail: { value: String(index) } });
+  await page.onQuery();
+  const snapshot = page.snapshot, scope = page.scope;
+  assert.ok(snapshot);
+  for (const field of ['category', 'model', 'color', 'variant', 'store']) {
+    choose(field, page.data[field + 'Index']);
+    assert.equal(page.part, 'ME6C4LL/A', field);
+    assert.equal(page.snapshot, snapshot, field);
+    assert.equal(page.scope, scope, field);
+  }
+  choose('color', page.data.colors.findIndex(color => color.id === '银色'));
+  assert.equal(page.part, 'ME6D4LL/A');
+  assert.equal(page.data.receipt, null);
+  assert.equal(rt.calls.filter(call => call.action === 'market.pickup').length, 1);
+  page.onUnload();
+});
+
 test('confirming the current US state keeps the selected store and its receipt until the state actually changes', async () => {
   const { page, rt } = await setup();
   page.onMarket(tap({ market: 'US' }));

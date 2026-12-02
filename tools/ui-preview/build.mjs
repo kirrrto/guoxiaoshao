@@ -1180,7 +1180,7 @@ for (const scenario of scenarios) {
           'alternatives-city-hefei': ['合肥万象城', '先选可接受的颜色', '已选门店 · 可跨城市选择'],
           'alternatives-city-beijing': ['北京', '合肥万象城', '已选门店 · 可跨城市选择', '所选门店不在近期记录范围'],
         }[scenario],
-      ] : notificationTestPreview ? ['体验微信提醒', '体验说明', '【测试】非真实放货', page.data.returnLabel, ...(page.data.test || page.data.error || !page.data.ready || page.data.canContinue || page.data.pendingOther ? [page.data.loading ? '读取中' : '查看原测试结果'] : []), ...{
+      ] : notificationTestPreview ? ['体验微信提醒', '体验说明', '【测试】非真实放货', page.data.returnLabel, ...(page.data.test || page.data.error || !page.data.ready || page.data.canContinue || page.data.pendingOther ? [page.data.loading ? '读取中' : scenario === 'notification-test-error' ? '重新加载' : '查看原测试结果'] : []), ...{
         'notification-test-ready': ['授权并发送测试 · 1 次', '每条消耗1次查询／体验次数', '可用 2 次', '会员同样消耗 1 次额度'],
         'notification-test-no-quota': ['可用 0 次', '去「我的」签到获取次数'],
         'notification-test-accepted': ['上次测试', '结果记录于 2026-09-16 00:01:00（北京时间）', '微信已受理', '受理不代表已送达', '我收到了', '暂时没收到'],

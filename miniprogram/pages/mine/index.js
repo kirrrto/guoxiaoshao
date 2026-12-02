@@ -315,6 +315,7 @@ Page(require('../../utils/language').page('mine', {
   },
 
   onHide() {
+    this.cancelPaymentConfirmation?.();
     releaseTabBar(this);
     this.stopDndClock();
     this.nativePromptHiddenAt = getAuthorizationState().nativeBusy ? Date.now() : 0;
@@ -335,6 +336,7 @@ Page(require('../../utils/language').page('mine', {
   },
 
   retirePage() {
+    this.cancelPaymentConfirmation?.();
     releaseTabBar(this);
     this.stopDndClock();
     this.disposeAuthorizationPanel();
@@ -512,6 +514,7 @@ Page(require('../../utils/language').page('mine', {
     if (accountChanged) invalidateFollows();
     if (accountChanged) this.paymentConsentGeneration = (this.paymentConsentGeneration || 0) + 1;
     if (accountChanged) {
+      this.cancelPaymentConfirmation?.();
       this.pageSession = (this.pageSession || 0) + 1;
       this.invalidateNotificationRead();
       this.notificationsNextCursor = null;
@@ -863,19 +866,51 @@ Page(require('../../utils/language').page('mine', {
         this.ordersGeneration = (this.ordersGeneration || 0) + 1;
         this.refreshing = null;
         invalidateBootstrap(); invalidateFollows(); this.ordersLoadedAt = 0;
-        const canUpgradeMembership = Boolean(this.data.showPurchaseShop && membership.active && !membership.isTester
-          && upgradeProducts((this.data.boot.memberProducts || []).filter(item => item.available), membership).length > 0);
-        this.setData({ membership: presentMembership(membership), showOrders: true });
-        this.setData({ membershipUpgradeOpen: !membership.active && !membership.isTester && this.data.showPurchaseShop,
-          purchaseMode: membership.active ? 'renew' : 'purchase', canUpgradeMembership,
-          membershipUpgradePreview: renewalPreview(this.data.boot.memberProduct, membership) }, () => this.observeMembershipOffer());
+        this.applyConfirmedMembership(membership);
         this.resumeMemberFollow(membership);
-        await this.loadOrders({ force: true });
+        await Promise.all([
+          this.refreshAccount({ quiet: true, force: false, skipOrders: true, generation: this.accountGeneration }),
+          this.loadOrders({ force: true }),
+        ]);
       },
       });
       if (this.pageVisible) this.paymentController.show();
     }
     return this.paymentController;
+  },
+
+  applyConfirmedMembership(membership) {
+    const boot = this.data.boot;
+    const limits = { ...boot.limits, ...membership.limits };
+    this.accountSnapshot = { ...this.accountSnapshot, membership, limits };
+    const canUpgradeMembership = Boolean(this.data.showPurchaseShop && membership.active && !membership.isTester
+      && upgradeProducts((boot.memberProducts || []).filter(item => item.available), membership).length);
+    this.setData({
+      boot: { ...boot, member: membership.active, limits },
+      membership: presentMembership(membership), showOrders: true,
+      membershipUpgradeOpen: !membership.active && !membership.isTester && this.data.showPurchaseShop,
+      purchaseMode: membership.active ? 'renew' : 'purchase', canUpgradeMembership,
+      membershipUpgradePreview: renewalPreview(boot.memberProduct, membership),
+    }, () => this.observeMembershipOffer());
+    this.refreshReadiness();
+  },
+
+  confirmPaymentAction(options) {
+    if (typeof wx.showModal !== 'function') return Promise.resolve(false);
+    this.setData({ paymentConfirming: true });
+    return new Promise(resolve => {
+      const finish = confirmed => {
+        if (this.cancelPaymentConfirmation !== cancel) return;
+        this.cancelPaymentConfirmation = null;
+        this.setData({ paymentConfirming: false });
+        resolve(confirmed);
+      };
+      const cancel = () => finish(false);
+      this.cancelPaymentConfirmation = cancel;
+      try {
+        languageUI.modal({ ...options, success: result => finish(Boolean(result.confirm)), fail: cancel });
+      } catch (_) { cancel(); }
+    });
   },
 
   applyPriceChange(product) {
@@ -916,30 +951,15 @@ Page(require('../../utils/language').page('mine', {
     const extension = renewalPreview(this.data.boot.memberProduct, this.data.membership);
     const extensionNotice = this.data.membership && this.data.membership.active
       ? `\n\n${extension.extensionText}，剩余有效期保留，不抵扣差价。${extension.expiresAtText ? '\n预计到期：' + extension.expiresAtText + '，以支付确认后的账户为准。' : ''}` : '';
-    this.setData({ paymentConfirming: true });
     this.trackConversion('offer_cta_clicked');
     const intent = checkout || (!this.data.contextualCheckout ? this.legacyMemberFollow() : null);
-    let confirmed = false;
-    try {
-      confirmed = await new Promise(resolve => {
-        if (typeof wx.showModal !== 'function') { resolve(false); return; }
-        let settled = false;
-        const settle = value => { if (!settled) { settled = true; resolve(value); } };
-        const canTime = typeof setTimeout === 'function' && typeof clearTimeout === 'function';
-        const timer = canTime ? setTimeout(() => settle(false), 15000) : null;
-        languageUI.modal({
-          title: '购买须知',
-          content: `${packageText}\n\n${notice}${extensionNotice}${intent ? '\n\n开通后继续设置关注：' + intent.title + (intent.storeText ? '\n门店：' + intent.storeText : '') + '\n提醒需你主动授权，保存前可再次确认。' : ''}\n\n确认即表示已阅读并同意上述说明。`,
-          confirmText: '同意购买',
-          confirmColor: '#00C375',
-          cancelText: '取消',
-          success: result => { if (canTime) clearTimeout(timer); settle(Boolean(result.confirm)); },
-          fail: () => { if (canTime) clearTimeout(timer); settle(false); },
-        });
-      });
-    } finally {
-      if (!this.pageRetired) this.setData({ paymentConfirming: false });
-    }
+    const confirmed = await this.confirmPaymentAction({
+      title: '购买须知',
+      content: `${packageText}\n\n${notice}${extensionNotice}${intent ? '\n\n开通后继续设置关注：' + intent.title + (intent.storeText ? '\n门店：' + intent.storeText : '') + '\n提醒需你主动授权，保存前可再次确认。' : ''}\n\n确认即表示已阅读并同意上述说明。`,
+      confirmText: '同意购买',
+      confirmColor: '#00C375',
+      cancelText: '取消',
+    });
     if (this.pageRetired) return;
     if (!confirmed || this.pageVisible === false || this.data.redeeming || selectedPlanId !== this.data.selectedPlanId
       || consentGeneration !== (this.paymentConsentGeneration || 0) || consentAccount !== this.data.boot.identity.userKey
@@ -972,27 +992,12 @@ Page(require('../../utils/language').page('mine', {
     const consentGeneration = this.paymentConsentGeneration || 0;
     const consentAccount = this.data.boot.identity.userKey;
     const consentOrder = this.data.paymentPendingId;
-    this.setData({ paymentConfirming: true });
-    let confirmed = false;
-    try {
-      confirmed = await new Promise(resolve => {
-        if (typeof wx.showModal !== 'function') { resolve(false); return; }
-        let settled = false;
-        const settle = value => { if (!settled) { settled = true; resolve(value); } };
-        const canTime = typeof setTimeout === 'function' && typeof clearTimeout === 'function';
-        const timer = canTime ? setTimeout(() => settle(false), 15000) : null;
-        languageUI.modal({
-          title: '放弃这笔订单',
-          content: '放弃前会先向微信核对一次：已付款会直接开通会员，确认没有付款才会放弃，之后可以重新购买。',
-          confirmText: '确认放弃',
-          cancelText: '再等等',
-          success: result => { if (canTime) clearTimeout(timer); settle(Boolean(result.confirm)); },
-          fail: () => { if (canTime) clearTimeout(timer); settle(false); },
-        });
-      });
-    } finally {
-      if (!this.pageRetired) this.setData({ paymentConfirming: false });
-    }
+    const confirmed = await this.confirmPaymentAction({
+      title: '放弃这笔订单',
+      content: '放弃前会先向微信核对一次：已付款会直接开通会员，确认没有付款才会放弃，之后可以重新购买。',
+      confirmText: '确认放弃',
+      cancelText: '再等等',
+    });
     if (this.pageRetired) return;
     if (!confirmed || this.pageVisible === false || this.data.redeeming
       || consentGeneration !== (this.paymentConsentGeneration || 0) || consentAccount !== this.data.boot.identity.userKey
@@ -1040,12 +1045,8 @@ Page(require('../../utils/language').page('mine', {
       invalidateBootstrap(); invalidateFollows();
       this.ordersLoadedAt = 0;
       const already = result.alreadyRedeemed === true;
-      const canUpgradeMembership = Boolean(this.data.showPurchaseShop && membership.active && !membership.isTester
-        && upgradeProducts(((this.data.boot && this.data.boot.memberProducts) || []).filter(item => item.available), membership).length > 0);
-      this.setData({ membership: presentMembership(membership), redemptionCode: '', showOrders: true,
-        membershipUpgradeOpen: !membership.active && !membership.isTester && this.data.showPurchaseShop,
-        purchaseMode: membership.active ? 'renew' : 'purchase', canUpgradeMembership,
-        membershipUpgradePreview: renewalPreview(this.data.boot && this.data.boot.memberProduct, membership),
+      this.applyConfirmedMembership(membership);
+      this.setData({ redemptionCode: '',
         redemptionResult: { title: already ? '此账号已兑换过' : '兑换成功',
           detail: already ? (membership.active ? '本次未重复增加时间，当前会员有效期见上方。' : membership.expiresAt ? '本次未重新开通，当前会员已到期。' : '本次未重新开通，当前账号没有生效的会员。') : '会员有效期已更新，现在可以使用会员权益。',
           kind: already ? 'info' : 'ok' } });
@@ -1550,7 +1551,7 @@ Page(require('../../utils/language').page('mine', {
     const hasContract = typeof wx.openPrivacyContract === 'function';
     languageUI.modal({
       title: '隐私说明',
-      content: '果小哨通过微信账号标识识别你的账户，在腾讯云开发保存查询与额度、关注的配置和门店、提醒授权与发送记录、会员和订单信息，以及你填写的到期事项和时间。点击复制时，会将所选内容写入剪贴板。\n\n你可在「小哨」删除大陆门店关注和到期事项，在「其他站点」删除对应站点的关注，在「我的」清理提醒记录，或通过「意见反馈」联系开发者。',
+      content: '果小哨通过微信账号标识识别你的账户，在果小哨服务器保存查询与额度、关注的配置和门店、提醒授权与发送记录、会员和订单信息，以及你填写的到期事项和时间。点击复制时，会将所选内容写入剪贴板。\n\n你可在「小哨」删除大陆门店关注和到期事项，在「其他站点」删除对应站点的关注，在「我的」清理提醒记录，或通过「意见反馈」联系开发者。',
       showCancel: hasContract,
       cancelText: '关闭',
       confirmText: hasContract ? '微信指引' : '知道了',

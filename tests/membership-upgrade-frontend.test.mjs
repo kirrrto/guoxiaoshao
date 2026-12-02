@@ -472,3 +472,37 @@ test('real account page lifecycle loads membership and quota and recovers an ini
     page.onUnload();
   }
 });
+
+test('purchase and abandon consent stays open while the user reads, and is cancelled when the page hides', async () => {
+  for (const action of ['buy', 'abandon']) {
+    const { rt, page } = account(false);
+    let modal, submitted = 0;
+    page.pageVisible = true;
+    rt.wx.showModal = options => { modal = options; };
+    if (action === 'abandon') page.setData({ paymentPendingId: 'original-order' });
+    const invoke = () => action === 'buy' ? page.onBuyMembership() : page.onAbandonPayment();
+    page.paymentController[action] = async () => { submitted++; };
+    const first = invoke();
+    for (const [id, timer] of Array.from(rt.timers)) {
+      if (timer.ms > 30000) continue;
+      rt.timers.delete(id);
+      timer.fn();
+    }
+    await Promise.resolve();
+    assert.equal(page.data.paymentConfirming, true, action);
+    modal.success({ confirm: true }); await first;
+    assert.equal(submitted, 1, action);
+
+    const second = invoke(), abandonedModal = modal;
+    page.onHide();
+    await second;
+    assert.equal(page.data.paymentConfirming, false);
+    page.pageVisible = true;
+    if (action === 'abandon') page.setData({ paymentPendingId: 'original-order' });
+    const third = invoke();
+    abandonedModal.success({ confirm: true });
+    assert.equal(page.data.paymentConfirming, true);
+    modal.success({ confirm: false }); await third;
+    assert.equal(submitted, 1, action);
+  }
+});
