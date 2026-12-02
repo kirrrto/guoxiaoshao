@@ -515,7 +515,7 @@ for (const scenario of scenarios) {
     results: stores.slice(0, 2).map(s => ({ storeNumber: s.storeNumber, storeName: s.name, status: 'unknown', observedAt: now.toISOString(), quote: '模拟观测数据，非实时库存' })),
     events: scenario === 'empty' ? [] : [event, { ...event, id: 'e2', type: 'became_unavailable' }], summary: { available: 1, restocks: 1, recoveries: 0, ended: 1, lastHourRestocks: 1 }, pagination: { total: scenario === 'empty' ? 0 : 2, hasMore: false } };
   if (v2Preview) {
-    Object.assign(response, { queryId: `query-${scenario}`, member, charged: member ? 0 : 1, refunded: 0, balance: bootstrap.quota.balance,
+    Object.assign(response, { member, charged: member ? 0 : 1, refunded: 0, balance: bootstrap.quota.balance,
       quotaRevision: bootstrap.quota.revision, dayKey: '2026-10-11', finishedAt: now.toISOString() });
     response.results = response.results.map(row => ({ ...row, status: scenario === 'v2-unknown' ? 'unknown' : scenario === 'v2-member' ? 'available' : 'unavailable',
       isStale: scenario === 'v2-stale', observedAt: new Date(now.getTime() - (scenario === 'v2-stale' ? 600000 : 10000)).toISOString(),
@@ -524,7 +524,7 @@ for (const scenario of scenarios) {
   if (alternativesPreview) {
     if (!member) { bootstrap.quota.balance = 2; bootstrap.newProductWindows = []; }
     const offset = scenario === 'alternatives-expired' ? -121000 : 0;
-    Object.assign(response, { queryId: 'query-alternative-preview', member, charged: member ? 0 : 1, refunded: 0,
+    Object.assign(response, { member, charged: member ? 0 : 1, refunded: 0,
       balance: bootstrap.quota.balance, quotaRevision: bootstrap.quota.revision,
       queriedAt: new Date(now.getTime() + offset).toISOString(), finishedAt: new Date(now.getTime() + offset).toISOString(),
       alternativesExpiresAt: new Date(now.getTime() + offset + 120000).toISOString(),
@@ -671,7 +671,8 @@ for (const scenario of scenarios) {
       if (v350Fixture?.appleError) throw Error('模拟错误：苹果库存暂未读取成功');
       return { follows, limits: bootstrap.limits };
     }
-    if (action === 'history.list' || action === 'query.pickup') return response;
+    if (action === 'query.pickup') return { ...response, queryId: payload.queryId };
+    if (action === 'history.list') return { ...response, historyQueryId: payload.historyQueryId };
     if (action === 'query.alternatives') {
       if (scenario === 'alternatives-error') throw Error('已有观测暂未读取成功，请检查网络后重试。');
       const observedAt = new Date(now.getTime() - 15000).toISOString();
