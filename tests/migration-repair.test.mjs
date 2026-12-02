@@ -34,7 +34,7 @@ test('unknown stock reason normalization eliminates [object Object] across forma
 
   // Query page: row.reason objects, empty objects, literal '[object Object]', and top-level reason objects
   let mode = 'rows';
-  const rtQuery = runtime(async action => {
+  const rtQuery = runtime(async (action, payload) => {
     if (action === 'user.bootstrap') {
       return {
         identity: { userKey: 'repair:alice' },
@@ -52,7 +52,7 @@ test('unknown stock reason normalization eliminates [object Object] across forma
       if (mode === 'denied') return { ok: false, reason: { code: 'upstream_paused', message: 'limit' }, balance: 5, quotaRevision: 1 };
       return {
         ok: true,
-        queryId: 'q-reason-norm-01',
+        queryId: payload.queryId,
         product: { partNumber: product.partNumber, title: product.title },
         queriedAt: isoAt(0),
         balance: 5,
@@ -206,7 +206,7 @@ test('server vs client clock skew: slow bootstrap RTT tightening, 5-min fast pho
   let chosenProduct;
   let altProduct;
   let stores;
-  const rtSlow = runtime(async action => {
+  const rtSlow = runtime(async (action, payload) => {
     if (action === 'user.bootstrap') {
       localNow += 4500;
       return {
@@ -225,7 +225,7 @@ test('server vs client clock skew: slow bootstrap RTT tightening, 5-min fast pho
       localNow += 100;
       return {
         ok: true,
-        queryId: 'q-rtt-tighten-01',
+        queryId: payload.queryId,
         charged: 0,
         member: true,
         product: { partNumber: chosenProduct.partNumber, title: chosenProduct.title },
@@ -241,7 +241,7 @@ test('server vs client clock skew: slow bootstrap RTT tightening, 5-min fast pho
     }
     if (action === 'query.alternatives') {
       return {
-        queryId: 'q-rtt-tighten-01',
+        queryId: payload.queryId,
         basePartNumber: chosenProduct.partNumber,
         partNumbers: [altProduct.partNumber],
         storeNumbers: [stores[0].storeNumber],
@@ -365,7 +365,7 @@ test('expired stock observations (both available and unavailable) downgrade loca
   t.mock.method(Date, 'now', () => localNow);
 
   let failFollowReads = false;
-  const rt = runtime(async action => {
+  const rt = runtime(async (action, payload) => {
     if (action === 'user.bootstrap') {
       if (failFollowReads) throw new Error('offline');
       return {
@@ -383,7 +383,7 @@ test('expired stock observations (both available and unavailable) downgrade loca
     if (action === 'query.pickup') {
       return {
         ok: true,
-        queryId: 'q-expiry-test-01',
+        queryId: payload.queryId,
         product: { partNumber: product.partNumber, title: product.title },
         queriedAt: isoAt(0),
         finishedAt: isoAt(0),

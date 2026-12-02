@@ -8,6 +8,15 @@
 // Keep technical details and complete acceptance records in release documents.
 const RELEASE_NOTES = [
   {
+    version: '4.0.1',
+    title: '查询重试与库存时间',
+    dateText: '版本记录 · 2026-12-02',
+    highlights: [
+      '查询遇到网络中断后，可接着确认原查询，避免重复扣次。',
+      '再次查看同一份库存时，保留门店上次实际检查的时间。',
+    ],
+  },
+  {
     version: '4.0.0',
     title: '全新会员页与界面精修',
     dateText: '版本记录 · 2026-11-29',

@@ -18,8 +18,8 @@
   "files": [
     {
       "path": "apple-pickup.js",
-      "bytes": 11112,
-      "sha256": "4e7865f726e2ba56f9413b0b2864dd28a91c059d252bf6eb030044563b5e45c7"
+      "bytes": 11942,
+      "sha256": "f434cf3cabc8e4755a0aa45ab1ccb7a367ae9fb83d425800232d0d2d06cdeca2"
     },
     {
       "path": "collections.js",
@@ -53,8 +53,8 @@
     },
     {
       "path": "engine/collector.js",
-      "bytes": 37280,
-      "sha256": "c352879ea04be4d2fe88b99112409412302cd73048a831a071b1c9437a50faa2"
+      "bytes": 37308,
+      "sha256": "5d9c595e5902d51e357936b976782a9608c171df9a767d549a5ec7ce7d2ae6e5"
     },
     {
       "path": "engine/current-availability.js",
@@ -73,8 +73,8 @@
     },
     {
       "path": "engine/guarded-pickup.js",
-      "bytes": 6994,
-      "sha256": "454e81e70f0a9b8198187989b9269ad1eb0be64348158536d395cf77a45e23f6"
+      "bytes": 7192,
+      "sha256": "0d911b840a115837ad55f32b5ad99229a4f1a43e8999016deb74e3e4cfc90395"
     },
     {
       "path": "engine/lease.js",
@@ -83,8 +83,8 @@
     },
     {
       "path": "engine/market-monitor.js",
-      "bytes": 4905,
-      "sha256": "4dbfc3d7f71bb7ce51b605012583e508b8d753058c92ea90c47fc369a1818cc8"
+      "bytes": 5632,
+      "sha256": "0ec684399f436dba957fda3bb82f17ee56a22738d4eceecefc979532a966287f"
     },
     {
       "path": "engine/notifier.js",
@@ -98,8 +98,8 @@
     },
     {
       "path": "engine/observation-health.js",
-      "bytes": 3041,
-      "sha256": "1a146ab2e7f0dc8611a8de77a41b1c61cd7b606b6c7042e0d767b5686a3f3d52"
+      "bytes": 3093,
+      "sha256": "945ce91eb3ed96f05b3fa2e7c967a5532db86f0ce2d6e0f092b04fac1d59b315"
     },
     {
       "path": "engine/observations.js",
@@ -118,8 +118,8 @@
     },
     {
       "path": "engine/scheduler.js",
-      "bytes": 34455,
-      "sha256": "7ac1b6f3721164b997dd96d5d34c46c87a28ac5781f77d1b58b59accb74b85cb"
+      "bytes": 35764,
+      "sha256": "c6fb8d324c6e7322a99e3a6a4819b4fd2f736d42c3a5bd888c6beda3ca76eb0c"
     },
     {
       "path": "engine/wechat-sender.js",

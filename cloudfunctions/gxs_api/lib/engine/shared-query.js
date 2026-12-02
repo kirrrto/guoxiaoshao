@@ -73,6 +73,11 @@ async function sharedQueryPickup(ctx, storeNumber, partNumber, deadline, product
     // Publish the observation before releasing the lease, so another instance
     // cannot acquire a duplicate refresh between HTTP completion and persistence.
     const recorded = await recordObservations(recordingContext, batch.observations, 'manual');
+    // A sibling store can read a cached city response before its own first
+    // database sample. Persist its real capture time, and refund that lookup.
+    if (batch.record.shared) {
+      for (const result of recorded) result.reused = true;
+    }
     return { ...batch, recorded };
   } finally {
     if (claim && claim.acquired) {

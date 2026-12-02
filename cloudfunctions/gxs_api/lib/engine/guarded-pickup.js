@@ -33,7 +33,7 @@ function serialiseAdmission(repo, market, task, waitMs) {
   return expired ? Promise.race([next, expired]) : next;
 }
 
-async function guardedPickup({ repo, config, clock, fetchImpl, storeNumber, partNumbers, products = null, timeoutMs, market = null, source = 'manual', previewUser = null, regionalQuery = null, beforeRequest = async () => true, watchDemand, onBudget = () => {}, remainingMs = () => Infinity }) {
+async function guardedPickup({ repo, config, clock, fetchImpl, storeNumber, partNumbers, products = null, timeoutMs, market = null, requireFresh = false, source = 'manual', previewUser = null, regionalQuery = null, beforeRequest = async () => true, watchDemand, onBudget = () => {}, remainingMs = () => Infinity }) {
   const denied = (reason, retryAt, extra = null) => ({ record: { httpStatus: null, budgetDenied: true, retryAt, ...(extra || {}), error: { message: reason }, elapsedMs: 0 }, observations: partNumbers.map(partNumber => ({ storeNumber, partNumber, status: 'unknown', quote: null, storeName: null, productTitle: null, observedAt: clock().toISOString(), reason: { code: reason, message: '暂缓查询，请稍后重试' } })) });
   if (remainingMs() <= 1000) return denied('request_cancelled', clock().getTime() + 1000);
   if (market === null && partNumbers.some(isRetiredPartNumber)) return denied('product_retired', 0);
@@ -87,11 +87,13 @@ async function guardedPickup({ repo, config, clock, fetchImpl, storeNumber, part
   let result;
   try {
     result = await Promise.race([
-      fetchPickup({ storeNumber, partNumbers, products: products || [], market, fetchImpl, now: clock, timeoutMs }),
+      fetchPickup({ storeNumber, partNumbers, products: products || [], market, requireFresh: requireFresh || budget.token.probe === true, fetchImpl, now: clock, timeoutMs }),
       new Promise(resolve => { timer = setTimeout(() => resolve(fallback()), timeoutMs + 10); }),
     ]);
   } finally { clearTimeout(timer); }
   if (market) result.observations = result.observations.map(observation => ({ ...observation, market }));
+  // Serving stored bytes tells us nothing about current upstream health.
+  if (result.record.shared) return result;
   const outcome = await repo.recordUpstreamOutcome({ token: budget.token, record: result.record, success: result.observations.length > 0 && result.observations.every(item => item.status !== 'unknown'), now: clock().toISOString() });
   if (outcome.paused) result.record.retryAt = outcome.retryAt;
   return result;

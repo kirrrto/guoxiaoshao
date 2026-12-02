@@ -260,16 +260,15 @@ App({
   },
 
   /**
-   * 果小哨 is a *consumer* of a shared environment: it must open the resource
-   * owner's environment through wx.cloud.Cloud and await init(), which runs the
-   * owner's cloudbase_auth hook. When this code runs inside the owner's own
-   * app (console testing), the plain wx.cloud.init path is used instead.
+   * Consumer releases connect directly to the personal HTTPS server. Only the
+   * resource owner's console and explicit legacy builds use CloudBase.
    */
   async initCloud(generation) {
     const previewSettings = require('./config/preview-server');
     if (previewSettings.enabled || previewSettings.developerTunnel) {
-      const { originForPreview, createPreviewTransport } = require('./utils/preview-server');
-      const origin = originForPreview(previewSettings, wx);
+      const { miniProgramInfo, originForPreview, createPreviewTransport } = require('./utils/preview-server');
+      const info = miniProgramInfo(wx);
+      const origin = originForPreview(previewSettings, wx, info);
       if (origin) {
         if (generation !== this.cloudInitGeneration) return this.globalData.cloud;
         this.globalData.cloudError = null;
@@ -279,18 +278,17 @@ App({
         if (typeof transport.ensureSession === 'function') transport.ensureSession().catch(() => {});
         return transport;
       }
-    }
-    const account = wx.getAccountInfoSync ? wx.getAccountInfoSync() : null;
-    const selfAppid = account && account.miniProgram ? account.miniProgram.appId : null;
-    if (previewSettings.enabled && previewSettings.allowRelease === true && selfAppid === cloudConfig.consumerAppid) {
-      const msg = '独立云服务器连接未就绪（https://flowermean.com），请重新打开小程序后再试';
-      if (generation === this.cloudInitGeneration) this.globalData.cloudError = msg;
-      throw new Error(msg);
+      if (previewSettings.enabled && previewSettings.allowRelease === true) {
+        if (info && info.appId === cloudConfig.resourceAppid) return this.initWxCloud(generation, info.appId);
+        const msg = '独立云服务器连接未就绪（https://flowermean.com），请重新打开小程序后再试';
+        if (generation === this.cloudInitGeneration) this.globalData.cloudError = msg;
+        throw new Error(msg);
+      }
     }
     return this.initWxCloud(generation);
   },
 
-  async initWxCloud(generation) {
+  async initWxCloud(generation, knownAppid) {
     if (!wx.cloud) {
       this.globalData.cloudError = '请使用 2.23.0 或以上的基础库';
       throw new Error(this.globalData.cloudError);
@@ -300,8 +298,8 @@ App({
     // is reported as a long script task.
     if (typeof wx.nextTick === 'function') await yieldTurn();
     if (generation !== this.cloudInitGeneration) return this.globalData.cloud;
-    const account = wx.getAccountInfoSync ? wx.getAccountInfoSync() : null;
-    const selfAppid = account && account.miniProgram ? account.miniProgram.appId : null;
+    const account = !knownAppid && wx.getAccountInfoSync ? wx.getAccountInfoSync() : null;
+    const selfAppid = knownAppid || (account && account.miniProgram && account.miniProgram.appId);
     if (typeof wx.nextTick === 'function') await yieldTurn();
     if (generation !== this.cloudInitGeneration) return this.globalData.cloud;
     try {

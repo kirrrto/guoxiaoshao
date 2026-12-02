@@ -306,7 +306,10 @@ function createScheduler(options) {
     if (wasProbe) breaker.probeInFlight = true;
     let result;
     try {
-      result = await fetchPickup({ storeNumber: group.storeNumber, partNumbers: group.partNumbers, timeoutMs: opts.timeoutMs });
+      // A scheduled confirmation, availability recheck or recovery probe needs
+      // independent evidence even when a recent city sample is still cached.
+      const requireFresh = wasProbe || confirmationDue <= nowMs || fastInterval(entry, nowMs) > 0;
+      result = await fetchPickup({ storeNumber: group.storeNumber, partNumbers: group.partNumbers, timeoutMs: opts.timeoutMs, requireFresh });
     } catch (error) {
       result = { record: { httpStatus: null, error: { message: error.message }, elapsedMs: 0 }, observations: [] };
     }
@@ -350,16 +353,23 @@ function createScheduler(options) {
     health.requests += 1;
     addSample(health.latency, Number.isFinite(record.elapsedMs) ? record.elapsedMs : finishedMs - nowMs);
     const succeeded = observations.length > 0 && observations.every(o => o.status !== 'unknown');
+    // A cached city result can be delivered seconds after capture. A group
+    // pruned by current watch eligibility also covers only part of the plan.
+    const sampledMs = record.sampledAt ? Date.parse(record.sampledAt) : finishedMs;
+    const completeGroup = !Array.isArray(record.partNumbers) || group.partNumbers.every(part => record.partNumbers.includes(part));
     if (succeeded) {
-      if (health.lastSuccessAt !== null) addSample(health.successInterval, finishedMs - health.lastSuccessAt);
-      health.lastSuccessAt = finishedMs;
-      health.successes += 1;
+      if (completeGroup && (health.lastSuccessAt === null || sampledMs > health.lastSuccessAt)) {
+        if (health.lastSuccessAt !== null) addSample(health.successInterval, sampledMs - health.lastSuccessAt);
+        health.lastSuccessAt = sampledMs;
+        health.successes += 1;
+      }
       health.consecutiveFailures = 0;
       entry.failures = 0;
       entry.nextDueAt = opts.fixedCadence
         ? nextFixedDue(group.key, entry.plannedAt || nowMs, finishedMs)
         : nextInterval(nowMs);
-      noteSuccess(wasProbe, generation);
+      if (!record.shared) noteSuccess(wasProbe, generation);
+      else if (wasProbe && generation === breaker.trips) breaker.probeInFlight = false;
     } else {
       health.failures += 1;
       health.consecutiveFailures += 1;
@@ -376,11 +386,13 @@ function createScheduler(options) {
       // Only applied observations advance durable-observation freshness.
       if (!outcome || outcome.persisted !== false) {
         health.lastPersistedAt = clock().getTime();
-        if (succeeded) health.lastPersistedSuccessAt = finishedMs;
+        if (succeeded && completeGroup) {
+          health.lastPersistedSuccessAt = Math.max(health.lastPersistedSuccessAt ?? -Infinity, sampledMs);
+        }
       }
-      if (succeeded && outcome && outcome.persisted === true && observations.some(observation => observation.status === 'available')) {
+      if (succeeded && completeGroup && outcome && outcome.persisted === true && observations.some(observation => observation.status === 'available')) {
         entry.available = true;
-        entry.availableObservedAt = finishedMs;
+        entry.availableObservedAt = sampledMs;
         entry.availableRequestAt = hasStart ? requestAt : finishedMs;
         if (opts.availableIntervalMs > 0 && hasStart) storeLastRequestAt.set(group.storeNumber, requestAt);
       }
@@ -537,6 +549,10 @@ function createScheduler(options) {
         // Discard future success evidence; rewriting it to now would invent a
         // successful observation that was never confirmed by this clock.
         for (const key of ['lastSuccessAt', 'lastPersistedAt', 'lastPersistedSuccessAt']) entry.health[key] = pastTimestamp(entry.health[key]);
+        if (!Object.hasOwn(item.health, 'lastPersistedSuccessAt') && !entry.health.persistenceFailed
+          && entry.health.lastSuccessAt !== null && entry.health.lastPersistedAt !== null && entry.health.lastPersistedAt >= entry.health.lastSuccessAt) {
+          entry.health.lastPersistedSuccessAt = entry.health.lastSuccessAt;
+        }
       }
       // Legacy/future/failed checkpoints cannot prove a successful available
       // observation. Guard/backoff fields remain authoritative across toggles.

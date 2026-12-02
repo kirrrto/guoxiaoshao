@@ -61,7 +61,7 @@ const ERROR_KEYS = {
   market_disabled: 'closed', unknown_action: 'unavailableVersion', unknown_market: 'invalid', invalid_market_target: 'invalid',
   query_in_progress: 'waiting', insufficient_credits: 'credits', new_product_restricted: 'restricted',
   query_account_changed: 'sessionChanged', query_cost_changed: 'costChanged', offline: 'offline',
-  upstream_budget_limited: 'busy', upstream_paused: 'busy', query_refresh_pending: 'busy', query_rate_limited: 'busy', query_concurrency_limited: 'busy',
+  rate_limited: 'busy', upstream_budget_limited: 'busy', upstream_paused: 'busy', query_refresh_pending: 'busy', query_rate_limited: 'busy', query_concurrency_limited: 'busy',
   call_failed: 'receiptUnknown', cloud_init_failed: 'receiptUnknown', internal_error: 'receiptUnknown', bad_response: 'receiptUnknown',
 };
 

@@ -105,6 +105,9 @@ async function callOnce(action, payload, attempt, retry) {
   try {
     response = await callWithDeadline(cloud, action, payload, clientTraceId);
   } catch (error) {
+    if (error && ['rate_limited', 'query_account_changed'].includes(error.code)) {
+      throw new ApiError(error.code, error.message, error.details);
+    }
     const msg = `${transportCode(error) || ''} ${transportMessage(error)}`;
     const code = isDomainError(error, msg) ? 'request_domain_not_configured' : 'call_failed';
     throw transportError(code, friendlyCallError(error), error, { action, phase: 'call_function', attempt, startedAt, clientTraceId });

@@ -143,3 +143,32 @@ test('recent failed or unpersisted observation is unknown even after successful 
   const h = observationHealth({targets,intervalMs:100000,mode:'resident',nowMs:time});
   assert.deepEqual(h.customerFreshness,{thresholdMs:120000,freshGroups:0,staleGroups:0,unknownGroups:2});
 });
+
+
+test('scheduler freshness follows complete, persisted samples, including the original capture time on cache hits', async () => {
+  const start = now.getTime();
+  let time = start, sampledMs = start - 8000, parts = ['A'], persisted = true;
+  const scheduler = createScheduler({ clock: () => new Date(time), intervalMs: 60000,
+    fetchPickup: async () => ({
+      record: { partNumbers: parts, sampledAt: new Date(sampledMs).toISOString(), shared: true },
+      observations: parts.map(partNumber => ({ status: 'available', partNumber })),
+    }),
+    onBatch: async () => ({ persisted }),
+  });
+  scheduler.setTargets([{ key: 'R577|A,B', storeNumber: 'R577', partNumbers: ['A', 'B'] }]);
+  const health = () => scheduler.snapshot().targets[0].health;
+  await Promise.all(scheduler.tick());
+  assert.equal(health().lastPersistedSuccessAt, null, 'a pruned batch cannot refresh the full group');
+  parts = ['A', 'B']; persisted = false;
+  time += 60000;
+  await Promise.all(scheduler.tick());
+  assert.equal(observationHealth({ ...scheduler.snapshot(), mode: 'resident', nowMs: time }).pendingGroups, 1,
+    'a discarded cached batch cannot inherit an earlier write timestamp');
+  persisted = true;
+  time += 60000;
+  await Promise.all(scheduler.tick());
+  assert.equal(health().lastPersistedSuccessAt, sampledMs);
+  assert.equal(health().lastSuccessAt, sampledMs);
+  assert.equal(health().successes, 1, 're-reading a capture is not an additional success sample');
+  assert.equal(observationHealth({ ...scheduler.snapshot(), mode: 'resident', nowMs: time }).customerFreshness.staleGroups, 1);
+});

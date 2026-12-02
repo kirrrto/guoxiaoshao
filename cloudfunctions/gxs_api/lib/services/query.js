@@ -69,7 +69,7 @@ function presentResult({ observation, latest, events, outcome, reused }, nowMs) 
     productTitle: observation.productTitle || (latest && latest.productTitle) || null,
     observedAt: current.observedAt, reason: normalizeResultReason(current.reason), statusSince: validLatest ? latest.statusSince : null,
     superseded: Boolean(superseded),
-    reused: Boolean(reused || (superseded && current.status !== 'unknown')),
+    reused: Boolean((reused || superseded) && current.status !== 'unknown'),
     events: events.map(e => ({ type: e.type, detectedAt: e.detectedAt })),
   };
 }

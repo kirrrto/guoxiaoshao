@@ -231,3 +231,183 @@ test('consumer app does not fall back to wx.cloud when direct HTTPS config appli
   await assert.rejects(rt.app.ensureCloud(), /flowermean\.com/);
   assert.equal(cloudCalls, 0);
 });
+
+test('a production HTTPS configuration with missing or unknown app identity never opens shared CloudBase', async () => {
+  for (const getInfo of [undefined, () => { throw Error('account not ready'); }, () => ({}),
+    () => ({ miniProgram: { envVersion: 'release' } }), () => ({ miniProgram: { appId: 'unexpected', envVersion: 'release' } })]) {
+    const rt = runtime(undefined, { realApi: true });
+    rt.wx.getAccountInfoSync = getInfo;
+    let shared = 0;
+    rt.wx.cloud = { Cloud: class { constructor() { shared++; } }, init() { shared++; } };
+    rt.load('app.js');
+    await assert.rejects(rt.app.ensureCloud(), /flowermean\.com/);
+    assert.equal(shared, 0);
+  }
+});
+
+test('reset during an exchange isolates the next login and prevents dispatch under the retired identity', async () => {
+  for (const oldFirst of [true, false]) {
+    const b = bridge(), storage = new Map(), exchanges = [];
+    b.wx.request = o => { exchanges.push(o); return { abort() {} }; };
+    b.wx.setStorageSync = (key, value) => storage.set(key, value);
+    b.wx.removeStorageSync = key => storage.delete(key);
+    const adapter = createPreviewTransport(b.wx, origin);
+    const stale = assert.rejects(adapter.callPreviewAction({ action: 'follow.upsert' }, 12000, false),
+      error => error.code === 'query_account_changed');
+    await new Promise(resolve => setImmediate(resolve));
+    adapter.clearSession();
+    const current = adapter.ensureSession();
+    await new Promise(resolve => setImmediate(resolve));
+    const complete = (index, token) => exchanges[index].success({
+      statusCode: 200, data: { accessToken: token, expiresIn: 900, tokenType: 'Bearer' },
+    });
+    if (oldFirst) {
+      complete(0, 'retired'); await stale;
+      assert.equal(storage.size, 0);
+    }
+    const joined = adapter.ensureSession();
+    complete(1, 'current');
+    assert.equal((await current).token, 'current');
+    assert.equal((await joined).token, 'current');
+    if (!oldFirst) { complete(0, 'retired'); await stale; }
+    assert.equal([...storage.values()][0].token, 'current');
+    assert.equal((await adapter.ensureSession()).token, 'current');
+    assert.equal(exchanges.length, 2, 'no third login or write was dispatched');
+  }
+});
+
+test('a login 429 survives api.call and pauses further login attempts until Retry-After while public reads remain usable', async () => {
+  const rt = runtime(undefined, { realApi: true });
+  const clockStart = Date.parse('2026-12-01T00:00:00Z');
+  for (const retryAfter of ['9', new Date(clockStart + 9000).toUTCString()]) {
+    let clock = clockStart, exchanges = 0;
+    const b = bridge();
+    const request = b.wx.request;
+    b.wx.request = o => {
+      if (o.url.endsWith('/login') && ++exchanges === 1) {
+        queueMicrotask(() => o.success({ statusCode: 429, header: { 'rEtRy-AfTeR': retryAfter }, data: { error: { code: 'rate_limited' } } }));
+        return { abort() {} };
+      }
+      return request(o);
+    };
+    const adapter = createPreviewTransport(b.wx, origin, () => clock);
+    rt.app.ensureCloud = async () => adapter;
+    const api = rt.load('utils/api.js');
+    const requests = await Promise.allSettled([api.call('follow.list'), api.call('user.bootstrap')]);
+    for (const { reason } of requests) {
+      assert.equal(reason.code, 'rate_limited');
+      assert.equal(reason.details.retryAfterSeconds, 9);
+    }
+    assert.equal((await api.call('catalog.get')).quantity, 2);
+    clock += 8000;
+    await assert.rejects(api.call('follow.upsert'), error => error.code === 'rate_limited' && error.details.retryAfterSeconds === 1);
+    assert.equal(b.count(), 1);
+    assert.equal(b.calls.some(o => o.data.action === 'follow.upsert'), false);
+    clock += 1000;
+    await api.call('follow.list');
+    assert.equal(b.count(), 2);
+  }
+});
+
+function directRuntime(actionReply) {
+  const rt = runtime(undefined, { realApi: true });
+  rt.wx.getAccountInfoSync = () => ({ miniProgram: { appId: consumerAppid, envVersion: 'release' } });
+  const b = bridge();
+  rt.wx.login = b.wx.login;
+  rt.wx.request = options => {
+    if (options.url.endsWith('/login')) return b.wx.request(options);
+    Promise.resolve().then(() => actionReply(options.data)).then(options.success, options.fail);
+    return { abort() {} };
+  };
+  rt.load('app.js');
+  return rt;
+}
+
+test('a paid query committed before a broken gateway response reuses the persisted ID after restart and debits only once', async () => {
+  const f = createFixture({ products, stores, fetchImpl: fakeFetch(() => ({ display: 'available' })) });
+  const owner = userKeyOf();
+  ok(await f.call('user.bootstrap'));
+  ok(await f.call('admin.grantCredits', { userKey: owner, amount: 3, grantId: 'test-gateway-recovery' }, operatorContext()));
+  const startingBalance = (await f.repo.getUser(owner)).quota.balance;
+  const ids = [];
+  const failures = [
+    { statusCode: 502, data: { ok: false, error: { code: 'upstream_unavailable' } } },
+    { statusCode: 504, data: '<html>Gateway Timeout</html>' },
+    { statusCode: 200, data: { ok: false } },
+    { statusCode: 200, data: { ok: true } },
+    { statusCode: 200, data: { ok: true, data: {} } },
+  ];
+  const actionReply = async ({ action, payload }) => {
+    const result = await f.call(action, payload);
+    if (action === 'query.pickup') {
+      ids.push(payload.queryId);
+      assert.equal(result.ok, true);
+      if (ids.length <= failures.length) return failures[ids.length - 1];
+    }
+    return { statusCode: 200, data: result };
+  };
+  let stored = new Map();
+  for (let attempt = 0; attempt <= failures.length; attempt++) {
+    const rt = directRuntime(actionReply);
+    for (const [key, value] of stored) rt.storage.set(key, value);
+    const page = rt.instance('pages/query/index.js');
+    await page.onLoad();
+    const store = rt.load('utils/store.js');
+    const catalog = await store.getCatalog(); page.applyCatalog(catalog);
+    const boot = await store.getBootstrap(); page.applyBoot(boot);
+    page.selection = { partNumber: BASE, product: catalog.productByPart[BASE], storeNumbers: ['R577'], stores: [catalog.storeByNumber.R577] };
+    await page.performQuery(page.selection);
+    assert.equal(ids.length, attempt + 1, 'one user action makes one write attempt');
+    if (attempt < failures.length) {
+      assert.equal(rt.storage.get('gxs_pending_q_v1').id, ids[0]);
+      assert.match(page.data.queryFailureMessage, /不重复扣次/);
+    } else {
+      assert.equal(rt.storage.has('gxs_pending_q_v1'), false);
+      assert.equal(page.data.result.replayed, true);
+    }
+    page.onUnload();
+    stored = rt.storage;
+  }
+  assert.equal(new Set(ids).size, 1);
+  assert.equal((await f.repo.getUser(owner)).quota.balance, startingBalance - 1);
+});
+
+test('a native deadline authorization stays on disk through a gateway failure and retry sends its original receipt', async () => {
+  const item = { id: 'deadline_one', revision: 1, title: '会员', category: 'membership', dueDate: '2027-12-31',
+    advanceDays: 3, remindTime: '09:00', remindAt: '2027-12-28T01:00:00Z', delivery: { status: 'awaiting_authorization' } };
+  const requests = [];
+  const rt = directRuntime(({ action, payload }) => {
+    if (action === 'deadline.authorize') {
+      requests.push(payload);
+      if (requests.length === 1) return { statusCode: 502, data: 'Bad Gateway' };
+      if (requests.length === 2) return { statusCode: 200, data: { ok: true, data: {} } };
+      return { statusCode: 200, data: { ok: true, data: { userKey: 'alice', item } } };
+    }
+    assert.equal(action, 'deadline.list');
+    return { statusCode: 200, data: { ok: true, data: { userKey: 'alice', items: [item],
+      limit: 20, capability: { enabled: true, templateId: 'authorized' } } } };
+  });
+  let prompts = 0;
+  rt.app.globalData.bootstrap = { identity: { userKey: 'alice' } };
+  rt.wx.requestSubscribeMessage = o => { prompts++; o.success({ authorized: 'accept' }); };
+  const open = async () => {
+    const page = rt.instance('pages/deadlines/index.js');
+    page.onLoad(); await page.onShow(); return page;
+  };
+  const page = await open();
+  page.onAuthorize({ currentTarget: { dataset: { id: item.id } } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 1);
+  assert.equal(rt.storage.get('gxs_deadline_pending_v1').alice.payload.requestId, requests[0].requestId);
+  page.onUnload();
+  const reopened = await open();
+  assert.equal(reopened.data.pending, true);
+  await reopened.onRetryPending();
+  assert.equal(reopened.data.pending, true);
+  await reopened.onRetryPending();
+  assert.equal(requests.length, 3);
+  assert.ok(requests.every(request => JSON.stringify(request) === JSON.stringify(requests[0])));
+  assert.equal(prompts, 1);
+  assert.equal(reopened.data.pending, false);
+  reopened.onUnload();
+});

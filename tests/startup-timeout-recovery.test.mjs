@@ -7,6 +7,7 @@ const deferred = () => { let resolve, reject; const promise = new Promise((ok, f
 
 function connectionRuntime() {
   const rt = runtime(undefined, { realApi: true }), attempts = [];
+  rt.load('config/preview-server.js').enabled = false; // Explicit legacy CloudBase configuration.
   rt.wx.cloud = { Cloud: class {
     constructor() { this.pending = deferred(); attempts.push(this); }
     init() { return this.pending.promise; }

@@ -114,7 +114,7 @@ function queryNotice(response) {
 }
 
 function queryFailureNotice(error) {
-  if (error && ['query_account_changed', 'query_recovery_unavailable', 'query_recovery_missing', 'query_recovery_account', 'query_cost_changed'].includes(error.code)) return error.message;
+  if (error && ['rate_limited', 'query_account_changed', 'query_recovery_unavailable', 'query_recovery_missing', 'query_recovery_account', 'query_cost_changed'].includes(error.code)) return error.message;
   if (error && error.code === 'offline') return '网络已断开，联网后可重试；上次结果保留。';
   if (operation.uncertain(error)) return '本次结果尚未确认。再次查询相同目标会恢复原请求，不重复扣次。';
   const code = fmt.reasonCode(error && error.code), mapped = fmt.reasonText(code);
@@ -1077,6 +1077,10 @@ Page(require('../../utils/language').page('query', {
       const response = recovery ? await call('query.resumeLegacy', recovery)
         : await call('query.pickup', { queryId, ...payload, maxCost: pending.maxCost, ...(accountUserKey ? { expectedUserKey: accountUserKey } : {}) });
       if (accountEpoch !== (this.accountEpoch || 0)) return;
+      if (!response || typeof response.ok !== 'boolean' || (response.queryId && response.queryId !== queryId)
+        || (response.ok ? !Array.isArray(response.results) : !fmt.reasonCode(response.reason))) {
+        throw Object.assign(new Error('服务返回格式异常'), { code: 'bad_response' });
+      }
       const responseReason = fmt.reasonCode(response.reason);
       if (responseReason === 'query_in_progress') {
         if (!this.pageRetired) {

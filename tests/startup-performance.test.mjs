@@ -10,6 +10,7 @@ const boot = () => ({ identity: { userKey: 'performance-user' }, membership: { a
 
 test('native launch yields cloud SDK work and skips obsolete launch-counter storage while callers share the connection', async () => {
   const rt = runtime(), tasks = [], reads = [], writes = [];
+  rt.load('config/preview-server.js').enabled = false; // Explicit legacy CloudBase configuration.
   let constructed = 0;
   rt.wx.nextTick = callback => tasks.push(callback);
   rt.wx.getStorage = options => reads.push(options);

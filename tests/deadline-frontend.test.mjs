@@ -210,7 +210,7 @@ test('storage cleanup failures retain the original deadline operation for a safe
 
 test('native authorization is called synchronously from the tap and a failed sync reuses the original result without a second prompt', async () => {
   let prompts = 0, attempts = 0;
-  const { rt, page } = await setup(action => action === 'deadline.list' ? list([item]) : ++attempts === 1 ? Promise.reject(Object.assign(Error('timeout'), { code: 'call_failed' })) : {});
+  const { rt, page } = await setup(action => action === 'deadline.list' ? list([item]) : ++attempts === 1 ? Promise.reject(Object.assign(Error('timeout'), { code: 'call_failed' })) : { userKey: 'alice', item });
   rt.wx.requestSubscribeMessage = options => { prompts++; options.success({ DEADLINE: 'accept' }); };
   page.onAuthorize({ currentTarget: { dataset: { id: item.id } } }); assert.equal(prompts, 1); await settle();
   assert.equal(page.data.pending, true);
@@ -287,7 +287,7 @@ test('uncertain authorization survives an offline retry and page recreation unti
   const { rt, page } = await setup(action => {
     if (action === 'deadline.list') return list([item]);
     if (mode !== 'online') throw Object.assign(Error(mode), { code: mode === 'timeout' ? 'call_failed' : 'offline' });
-    return {};
+    return { userKey: 'alice', item };
   });
   rt.wx.requestSubscribeMessage = options => { prompts++; options.success({ DEADLINE: 'accept' }); };
   page.onAuthorize({ currentTarget: { dataset: { id: item.id } } }); await settle();
@@ -308,7 +308,7 @@ test('the first offline authorization sync preserves the accepted native result 
   const { rt, page } = await setup(action => {
     if (action === 'deadline.list') return list([item]);
     if (offline) throw Object.assign(Error('当前网络已断开'), { code: 'offline' });
-    return {};
+    return { userKey: 'alice', item };
   });
   rt.wx.requestSubscribeMessage = options => { prompts++; options.success({ DEADLINE: 'accept' }); };
   page.onAuthorize({ currentTarget: { dataset: { id: item.id } } }); await settle();
@@ -423,12 +423,12 @@ test('late native callbacks cannot overwrite a newer prompt or unlock its pendin
   assert.equal(page.data.busy, true); assert.equal(JSON.stringify(page.pendingOperation), original);
   assert.equal(rt.calls.filter(c => c.action === 'deadline.authorize').length, 1);
   assert.equal(rt.timers.size, 0);
-  write.resolve({}); await settle(); assert.equal(page.data.busy, false); assert.equal(page.data.pending, false);
+  write.resolve({ userKey: 'alice', item }); await settle(); assert.equal(page.data.busy, false); assert.equal(page.data.pending, false);
 });
 
 test('native authorization survives hide and show without losing a valid callback', async () => {
   let prompt;
-  const { rt, page } = await setup(action => action === 'deadline.list' ? list([item]) : {});
+  const { rt, page } = await setup(action => action === 'deadline.list' ? list([item]) : { userKey: 'alice', item });
   rt.wx.requestSubscribeMessage = options => { prompt = options; };
   page.onAuthorize({ currentTarget: { dataset: { id: item.id } } });
   page.onHide(); await page.onShow();
@@ -465,11 +465,11 @@ test('account switching retires the previous native prompt without unlocking the
   const authorization = rt.calls.find(c => c.action === 'deadline.authorize');
   assert.equal(authorization.payload.expectedUserKey, 'bob'); assert.equal(rt.timers.size, 0);
   assert.equal(rt.storage.get('gxs_deadline_pending_v1').alice, undefined);
-  write.resolve({}); await settle(); assert.equal(page.data.busy, false);
+  write.resolve({ userKey, item }); await settle(); assert.equal(page.data.busy, false);
 });
 
 test('native promise results and callback results settle the authorization only once', async () => {
-  const { rt, page } = await setup(action => action === 'deadline.list' ? list([item]) : {});
+  const { rt, page } = await setup(action => action === 'deadline.list' ? list([item]) : { userKey: 'alice', item });
   rt.wx.requestSubscribeMessage = options => {
     options.success({ DEADLINE: 'accept' });
     return Promise.resolve({ DEADLINE: 'reject' });

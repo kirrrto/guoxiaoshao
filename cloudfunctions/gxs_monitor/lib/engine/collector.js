@@ -61,9 +61,9 @@ function createCollector({ repo, fetchImpl, clock = () => new Date(), log = cons
     clock,
     log,
     alignIntervalMs: mode === 'scheduled' ? 60000 : 0,
-    fetchPickup: async ({ storeNumber, partNumbers, timeoutMs }) => {
+    fetchPickup: async ({ storeNumber, partNumbers, timeoutMs, requireFresh }) => {
       if (stopping || !lease.isHeld()) return { record: { httpStatus: null, error: { message: 'lease_lost' } }, observations: [] };
-      return guardedPickup({ repo, config, clock, fetchImpl, storeNumber, partNumbers, timeoutMs, source: 'auto', remainingMs: remainingWorkMs, watchDemand,
+      return guardedPickup({ repo, config, clock, fetchImpl, storeNumber, partNumbers, timeoutMs, requireFresh, source: 'auto', remainingMs: remainingWorkMs, watchDemand,
         onBudget: value => { budget = value; }, beforeRequest: async () => !stopping && shouldContinue() && await lease.renew() && lease.isHeld() && shouldContinue() });
     },
     onBatch: handleBatch,

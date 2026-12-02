@@ -23,6 +23,9 @@ const PICKUP_ENDPOINT = 'https://www.apple.com.cn/shop/retail/pickup-message';
 const FULFILLMENT_ENDPOINT = 'https://www.apple.com.cn/shop/fulfillment-messages';
 const { isCtoPartNumber, resolvePickupTarget } = require('./rules/product-target');
 const STATUS_BY_DISPLAY = { available: 'available', unavailable: 'unavailable', ineligible: 'ineligible', default: 'pending' };
+// Response metadata is attached only by our in-process pickup transport.
+const PICKUP_SAMPLE = Symbol('pickupSample');
+const REQUIRE_FRESH_PICKUP = Symbol('requireFreshPickup');
 const MAX_BYTES = 512 * 1024;
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -154,7 +157,7 @@ function parseApplePickup({ httpStatus, body, targets, observedAt }) {
  * { record, observations }. Never throws for upstream failures: they become
  * `unknown` observations with a transport reason.
  */
-async function fetchPickup({ storeNumber, partNumbers, products = [], market = null, fetchImpl = fetch, now = () => new Date(), timeoutMs = 10000 }) {
+async function fetchPickup({ storeNumber, partNumbers, products = [], market = null, requireFresh = false, fetchImpl = fetch, now = () => new Date(), timeoutMs = 10000 }) {
   const url = buildPickupUrl(storeNumber, partNumbers, products, market);
   const targets = requestTargets(partNumbers, products).map(target => ({ ...target, storeNumber }));
   const started = now();
@@ -170,14 +173,16 @@ async function fetchPickup({ storeNumber, partNumbers, products = [], market = n
     error: null,
     retryAfter: null,
   };
-  let bodyText = null;
+  let bodyText = null, sample;
   try {
     const response = await fetchImpl(url, {
       method: 'GET',
       headers: market ? { Accept: 'application/json' } : { Accept: 'application/json', 'Accept-Language': 'zh-CN,zh;q=0.9' },
       redirect: 'manual',
+      ...(requireFresh ? { [REQUIRE_FRESH_PICKUP]: true } : {}),
       signal: AbortSignal.timeout(timeoutMs),
     });
+    sample = response[PICKUP_SAMPLE];
     record.httpStatus = response.status;
     record.retryAfter = response.headers.get('retry-after');
     const chunks = [];
@@ -196,11 +201,22 @@ async function fetchPickup({ storeNumber, partNumbers, products = [], market = n
   const finished = now();
   record.elapsedMs = finished.getTime() - started.getTime();
   record.finishedAt = finished.toISOString();
+  let observedAt = record.finishedAt;
+  if (!record.error && sample !== undefined) {
+    const capturedAtMs = sample?.capturedAtMs;
+    if (!Number.isSafeInteger(capturedAtMs) || capturedAtMs < 0 || capturedAtMs > finished.getTime()) {
+      record.error = { name: 'Error', message: 'invalid_pickup_sample_time', code: null };
+    } else {
+      observedAt = new Date(capturedAtMs).toISOString();
+      record.sampledAt = observedAt;
+      if (sample.reused === true) record.shared = true;
+    }
+  }
   const observations = record.error
     ? parseApplePickup({ httpStatus: 0, body: null, targets, observedAt: record.finishedAt })
       .map(observation => ({ ...observation, reason: { code: 'transport_error', message: record.error.message } }))
-    : parseApplePickup({ httpStatus: record.httpStatus, body: bodyText, targets, observedAt: record.finishedAt });
+    : parseApplePickup({ httpStatus: record.httpStatus, body: bodyText, targets, observedAt });
   return { record, observations, bodyText };
 }
 
-module.exports = { PICKUP_ENDPOINT, FULFILLMENT_ENDPOINT, STATUS_BY_DISPLAY, buildPickupUrl, parseApplePickup, fetchPickup };
+module.exports = { PICKUP_SAMPLE, REQUIRE_FRESH_PICKUP, PICKUP_ENDPOINT, FULFILLMENT_ENDPOINT, STATUS_BY_DISPLAY, buildPickupUrl, parseApplePickup, fetchPickup };

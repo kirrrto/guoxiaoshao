@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { parseApplePickup, buildPickupUrl, fetchPickup } = require('../cloudfunctions/gxs_api/lib/apple-pickup.js');
+const { PICKUP_SAMPLE, parseApplePickup, buildPickupUrl, fetchPickup } = require('../cloudfunctions/gxs_api/lib/apple-pickup.js');
 
 const observedAt = '2026-09-15T01:23:45.000Z';
 const target = (storeNumber, partNumber) => ({ storeNumber, partNumber });
@@ -111,4 +111,30 @@ test('fetchPickup wraps a single bounded request and reports transport errors as
   assert.equal(failing.record.error.message, 'ECONNRESET');
   assert.equal(failing.observations[0].status, 'unknown');
   assert.equal(failing.observations[0].reason.code, 'transport_error');
+});
+
+
+test('only in-process capture metadata may date a cached sample; invalid metadata yields unknown', async () => {
+  const currentMs = Date.parse(observedAt);
+  const fetchSample = metadata => fetchPickup({
+    storeNumber: 'R577', partNumbers: ['MG714CH/A'], now: () => new Date(currentMs),
+    fetchImpl: async () => {
+      const body = envelope([store('R577', [['MG714CH/A', 'available']])]);
+      const response = new Response(body, { headers: { 'x-observed-at': '2099-01-01', date: '2031-01-01' } });
+      if (metadata !== undefined) response[PICKUP_SAMPLE] = metadata;
+      return response;
+    },
+  });
+  const fresh = await fetchSample();
+  assert.equal(fresh.observations[0].observedAt, observedAt);
+  assert.equal(fresh.observations[0].status, 'available');
+  const cached = await fetchSample({ capturedAtMs: currentMs - 8000, reused: true });
+  assert.equal(cached.observations[0].observedAt, new Date(currentMs - 8000).toISOString());
+  assert.equal(cached.record.finishedAt, observedAt);
+  assert.equal(cached.record.shared, true);
+  for (const capturedAtMs of [null, 'yesterday', currentMs + 1000]) {
+    const bad = await fetchSample({ capturedAtMs, reused: true });
+    assert.equal(bad.observations[0].status, 'unknown');
+    assert.equal(bad.record.error.message, 'invalid_pickup_sample_time');
+  }
 });

@@ -3,10 +3,12 @@ const { consumerAppid } = require('../config/cloud');
 const STORAGE_KEY_PREFIX = 'gxs_https_session_v1:';
 const PUBLIC_ACTIONS = new Set(['system.ping', 'catalog.get', 'market.catalog']);
 
-function originForPreview(config, platform) {
+function miniProgramInfo(platform) {
+  try { return platform.getAccountInfoSync().miniProgram || null; } catch (_) { return null; }
+}
+
+function originForPreview(config, platform, info = miniProgramInfo(platform)) {
   if (!config || (!config.developerTunnel && config.enabled !== true)) return null;
-  let info;
-  try { info = platform.getAccountInfoSync().miniProgram; } catch (_) { return null; }
   const isDevtools = (() => {
     try { return Boolean(platform && typeof platform.getDeviceInfo === 'function' && platform.getDeviceInfo().platform === 'devtools'); }
     catch (_) { return false; }
@@ -71,6 +73,7 @@ function domainNotConfiguredError(error) {
 function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
   const storageKey = STORAGE_KEY_PREFIX + origin;
   let session = loadStoredSession(), loggingIn;
+  let generation = 0, loginRetryAt = 0;
   const loginOrigin = origin === 'http://127.0.0.1:19458' ? 'http://127.0.0.1:19457' : origin;
 
   function validSession(candidate, minTtlMs = 5000) {
@@ -102,6 +105,8 @@ function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
   }
 
   function clearSession() {
+    generation++;
+    loggingIn = null;
     session = null;
     clearStoredSession();
   }
@@ -120,11 +125,35 @@ function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
     }), limit);
   }
 
-  async function exchange() {
+  function assertCurrent(expected) {
+    if (generation !== expected) {
+      throw Object.assign(new Error('账号已变化，请下拉刷新后再查询。'), { code: 'query_account_changed' });
+    }
+  }
+
+  function loginLimited() {
+    return Object.assign(new Error('登录请求较多，请稍后重试。'), {
+      code: 'rate_limited',
+      details: { retryAt: loginRetryAt, retryAfterSeconds: Math.max(0, Math.ceil((loginRetryAt - now()) / 1000)) },
+    });
+  }
+
+  async function exchange(expected) {
     const login = await nativeCall(callbacks => wx.login({ timeout: 6500, ...callbacks }), 6500);
+    assertCurrent(expected);
     if (!login || typeof login.code !== 'string' || !login.code) throw new Error('微信登录没有返回有效凭证');
     const started = now();
     const res = await post('/login', { code: login.code }, null, 8000);
+    assertCurrent(expected);
+    if (res.statusCode === 429) {
+      const headers = res.header || {};
+      const key = Object.keys(headers).find(name => name.toLowerCase() === 'retry-after');
+      const value = String(key ? headers[key] : '').trim();
+      const current = now();
+      const until = /^\d+$/.test(value) ? current + Number(value) * 1000 : Date.parse(value);
+      loginRetryAt = Number.isSafeInteger(until) && until > current ? until : current + 5000;
+      throw loginLimited();
+    }
     const body = res.data;
     if (res.statusCode !== 200 || !body || typeof body.accessToken !== 'string' || !body.accessToken ||
         body.tokenType !== 'Bearer' || !Number.isSafeInteger(body.expiresIn) || body.expiresIn <= 0) {
@@ -135,37 +164,47 @@ function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
 
   async function ensureSession({ minTtlMs = 5000 } = {}) {
     if (validSession(session, minTtlMs)) return session;
-    if (session && !validSession(session, minTtlMs)) clearSession();
+    if (now() < loginRetryAt) throw loginLimited();
     if (!loggingIn) {
-      loggingIn = exchange().then(result => {
+      const expected = generation;
+      const pending = exchange(expected).then(result => {
+        assertCurrent(expected);
         session = result;
         persistSession(result);
         return result;
       });
-      const done = () => { loggingIn = null; };
-      loggingIn.then(done, done);
+      loggingIn = pending;
+      const done = () => { if (loggingIn === pending) loggingIn = null; };
+      pending.then(done, done);
     }
     return loggingIn;
   }
 
   async function callPreviewAction(data, timeoutMs, retryRead) {
     try {
+      const expected = generation;
       const deadline = now() + timeoutMs;
       const isPublic = Boolean(data && PUBLIC_ACTIONS.has(data.action) && options.authenticatePublicActions !== true);
       for (let attempt = 0; attempt < 2; attempt++) {
         const used = isPublic && attempt === 0 ? null : await ensureSession();
+        assertCurrent(expected);
         const remaining = deadline - now();
         if (remaining < 1) throw timeoutError();
         const res = await post('/action', data, used && used.token, remaining);
+        assertCurrent(expected);
         if (res.statusCode === 401) {
-          if (session === used) clearSession();
+          if (used && session === used) { session = null; clearStoredSession(); }
           if (retryRead && attempt === 0 && now() < deadline) continue;
           return { result: { ok: false, error: { code: 'unauthorized', message: '微信登录已过期，请重试' } } };
         }
-        if (res.data && typeof res.data.ok === 'boolean' && (res.statusCode === 200 || !res.data.ok)) {
-          return { result: res.data };
-        }
-        return { result: { ok: false, error: { code: 'preview_service_unavailable', message: '服务暂时无法处理该请求，请稍后重试' } } };
+        const { statusCode, data: body } = res;
+        const success = statusCode === 200 && body && body.ok === true && Object.prototype.hasOwnProperty.call(body, 'data');
+        // The action handler sends business refusals with HTTP 200 as well.
+        const refusal = statusCode === 200 && body && body.ok === false && body.error
+          && typeof body.error.code === 'string' && body.error.code.trim();
+        if (success || refusal) return { result: body };
+        // The gateway may have lost the response after the upstream write committed.
+        return { result: { ok: false, error: { code: 'bad_response', message: '服务返回格式异常' } } };
       }
       throw new Error('登录会话校验未完成，请重试');
     } catch (error) {
@@ -177,4 +216,4 @@ function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
   return { callPreviewAction, ensureSession, clearSession };
 }
 
-module.exports = { originForPreview, createPreviewTransport, isDomainNotConfiguredError, STORAGE_KEY_PREFIX, PUBLIC_ACTIONS };
+module.exports = { miniProgramInfo, originForPreview, createPreviewTransport, isDomainNotConfiguredError, STORAGE_KEY_PREFIX, PUBLIC_ACTIONS };

@@ -422,7 +422,7 @@ Page(require('../../utils/language').page('markets', {
     const queryStartedAt = Date.now();
     try {
       const response = await call('market.pickup', { ...target, queryId, expectedUserKey: owner, maxCost: pending.maxCost });
-      if (!response || response.market !== target.market || response.queryId !== queryId) throw { code: 'bad_response' };
+      if (!response || typeof response.ok !== 'boolean' || response.market !== target.market || response.queryId !== queryId) throw { code: 'bad_response' };
       const responseReason = reasonCode(response.reason);
       const row = Array.isArray(response.results) && response.results.find(item => item && item.market === target.market
         && item.partNumber === target.partNumber && item.storeNumber === target.storeNumbers[0]);

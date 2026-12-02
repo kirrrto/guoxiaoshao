@@ -37,6 +37,7 @@ test('bootstrap transient failure can retry and explicit invalidation fetches fr
 
 test('cloud initialization recovers after a transient failure and shares an in-flight init', async () => {
   const rt = runtime(); let attempts = 0;
+  rt.load('config/preview-server.js').enabled = false; // Explicit legacy CloudBase configuration.
   rt.wx.cloud = { Cloud: class { async init() { attempts++; if (attempts === 1) throw Error('temporary'); } } };
   rt.load('app.js');
   await assert.rejects(rt.app.ensureCloud(), /temporary/);

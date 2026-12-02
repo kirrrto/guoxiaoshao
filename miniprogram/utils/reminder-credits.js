@@ -408,6 +408,9 @@ async function drain(owner) {
     }
     try {
       const data = await call('notify.recordSubscription', { requestId: entry.requestId, results: entry.results, expectedUserKey: owner });
+      if (!data || !data.subscriptions || typeof data.subscriptions !== 'object' || Array.isArray(data.subscriptions)) {
+        throw issue('bad_response', '服务返回格式异常');
+      }
       // A successful response confirms this specific account's entry even if
       // its page left. Never publish its balance into an unknown/new account.
       clearPending(entry);

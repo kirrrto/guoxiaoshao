@@ -148,7 +148,7 @@ function uncertain(error) {
   // A refused account switch says nothing about an earlier debit under the
   // original owner. Keep that owner's ID so a later retry can find it.
   return !error || ['offline', 'cloud_init_failed', 'call_failed', 'bad_response', 'internal_error', 'query_in_progress', 'request_in_progress', 'request_budget_exhausted', 'busy',
-    'query_account_changed', 'history_page_account', 'query_recovery_account'].includes(error.code);
+    'rate_limited', 'unauthorized', 'request_domain_not_configured', 'query_account_changed', 'history_page_account', 'query_recovery_account'].includes(error.code);
 }
 
 module.exports = { begin, beginQuery, hasPending, legacyId, verifyLegacy, finish, uncertain };

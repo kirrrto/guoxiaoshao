@@ -7,7 +7,7 @@ const NATIVE_AUTH_TIMEOUT_MS = 30000;
 function cachedOwner() { const boot = getApp().globalData.bootstrap; return boot && boot.identity && boot.identity.userKey || ''; }
 const friendlyError = deadlineError;
 // A retry that never reached the server cannot resolve an earlier write or discard a native authorization receipt.
-function needsPendingRetry(error) { return !error || ['call_failed', 'bad_response', 'cloud_init_failed', 'internal_error', 'offline', 'single_page_mode'].includes(error.code); }
+function needsPendingRetry(error) { return !error || ['call_failed', 'bad_response', 'cloud_init_failed', 'internal_error', 'offline', 'single_page_mode', 'rate_limited', 'unauthorized', 'request_domain_not_configured', 'query_account_changed'].includes(error.code); }
 Page(require('../../utils/language').page('deadlines', {
   data: { loading: true, ready: false, serviceAvailable: false, busy: false, items: [], limit: 20, capability: { enabled: false },
     error: '', formError: '', feedback: '', editing: false, editingId: '', editConflict: false, draft: makeDraft(),
@@ -167,6 +167,10 @@ Page(require('../../utils/language').page('deadlines', {
     try {
       receipt = await call(operation.action, operation.payload);
       if (!this.current(epoch, owner)) return;
+      if (operation.action === 'deadline.authorize' && (!receipt || receipt.userKey !== owner
+        || !receipt.item || receipt.item.id !== operation.payload.id)) {
+        throw Object.assign(new Error('服务返回格式异常'), { code: 'bad_response' });
+      }
       if (!this.clearConfirmedOperation()) return;
       this.setData({ editing: false, feedback: operation.action === 'deadline.authorize' ? '授权结果已同步，请查看事项状态。' : operation.action === 'deadline.remove' ? '事项已删除。' : '已保存。微信提醒状态见下方事项。' });
     } catch (error) {

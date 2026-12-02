@@ -280,6 +280,20 @@ test('direct authorization shows a retryable sync failure in place and retry reu
   }
 });
 
+test('a malformed grant acknowledgement keeps the native authorization until its original ID is confirmed', async () => {
+  let attempts = 0;
+  const s = setup({ record: async () => ++attempts === 1 ? {} : { subscriptions: balances(6, 4) } });
+  await s.follow.onSubscribe(); await settle();
+  assert.equal(s.follow.data.authorization.pendingCount, 1);
+  assert.equal(s.follow.data.subscription.credits, 5);
+  await s.follow.onRetryAuthorizationSync(); await settle();
+  assert.equal(s.prompts(), 1);
+  assert.equal(s.records().length, 2);
+  assert.equal(s.records()[0].payload.requestId, s.records()[1].payload.requestId);
+  assert.equal(s.follow.data.authorization.pendingCount, 0);
+  assert.equal(s.follow.data.subscription.credits, 6);
+});
+
 test('a direct result before onShow updates balances quietly and only unsuccessful choices start a feedback timeout on return', async () => {
   for (const target of ['mine', 'follow']) {
     for (const accepted of [true, false]) {

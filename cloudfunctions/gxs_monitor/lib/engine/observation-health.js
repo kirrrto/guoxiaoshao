@@ -16,7 +16,7 @@ function observationHealth({ targets, intervalMs, mode, nowMs, timeoutMs = 8000 
   for (const target of targets || []) {
     const health = target.health || {};
     const success = timestamp(health.lastPersistedSuccessAt)
-      ?? (!health.persistenceFailed && timestamp(health.lastSuccessAt) !== null
+      ?? (!Object.hasOwn(health, 'lastPersistedSuccessAt') && !health.persistenceFailed && timestamp(health.lastSuccessAt) !== null
         && timestamp(health.lastPersistedAt) !== null && health.lastPersistedAt >= health.lastSuccessAt
         ? timestamp(health.lastSuccessAt) : null);
     if (success !== null) {

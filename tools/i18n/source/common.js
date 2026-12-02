@@ -1,4 +1,8 @@
 module.exports = {
+  '查询重试与库存时间': 'Query retries and stock check times',
+  '版本记录 · 2026-12-02': 'Version record · 2026-12-02',
+  '查询遇到网络中断后，可接着确认原查询，避免重复扣次。': 'After a connection loss, you can resume the same query without spending a second credit.',
+  '再次查看同一份库存时，保留门店上次实际检查的时间。': 'When the same stock result is shown again, its original check time stays visible.',
   '全新会员页与界面精修': 'Redesigned membership and UI polish',
   '版本记录 · 2026-11-29': 'Version record · 2026-11-29',
   '开通会员时，切换周卡、月卡、年卡即可在会员卡上对比关注名额与其他站点权益；会员可直接看到剩余天数和正在使用的权益。': 'Compare watch limits and regional access directly on the pass card when switching plans; active members see days left and active benefits.',
