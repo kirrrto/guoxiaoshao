@@ -8,6 +8,15 @@
 // Keep technical details and complete acceptance records in release documents.
 const RELEASE_NOTES = [
   {
+    version: '4.0.2',
+    title: '微信提醒测试记录',
+    dateText: '版本记录 · 2026-12-02',
+    highlights: [
+      '再次打开「体验微信提醒」，可以看出回执属于上一次测试。',
+      '回执显示有记录的北京时间，方便核对微信「服务通知」里的消息。',
+    ],
+  },
+  {
     version: '4.0.1',
     title: '查询重试与库存时间',
     dateText: '版本记录 · 2026-12-02',

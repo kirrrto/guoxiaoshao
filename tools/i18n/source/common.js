@@ -1,4 +1,7 @@
 module.exports = {
+  '微信提醒测试记录': 'WeChat notification test history',
+  '再次打开「体验微信提醒」，可以看出回执属于上一次测试。': 'When you reopen the notification test, the page identifies the result from your previous test.',
+  '回执显示有记录的北京时间，方便核对微信「服务通知」里的消息。': 'When available, the recorded time is shown in Beijing time so you can match the test to a message in WeChat Service Notifications.',
   '查询重试与库存时间': 'Query retries and stock check times',
   '版本记录 · 2026-12-02': 'Version record · 2026-12-02',
   '查询遇到网络中断后，可接着确认原查询，避免重复扣次。': 'After a connection loss, you can resume the same query without spending a second credit.',

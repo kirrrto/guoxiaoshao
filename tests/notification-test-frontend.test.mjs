@@ -27,10 +27,59 @@ test('opening the test page never sends; an explicit authorized tap consumes one
   assert.equal(page.data.progress[0].state, 'done'); assert.equal(page.data.progress[1].state, 'done');
   assert.equal(page.data.progress[2].state, 'pending', 'provider acceptance never marks a device receipt');
   assert.equal(rt.calls.filter(call => call.action === 'notificationTest.feedback').length, 0);
+  assert.equal(page.data.receiptLabel, '本次测试');
+  assert.equal(page.data.receiptTime, '2026-09-15 10:00:00');
   await page.onCheck(); assert.equal(f.messages.length, 1);
+  assert.equal(page.data.receiptLabel, '本次测试');
   await page.onFeedback({ currentTarget: { dataset: { outcome: 'received' } } });
   assert.equal(page.data.test.feedback, 'received'); assert.match(page.data.feedbackNote, /你确认收到了/);
   assert.equal(page.data.progress[2].state, 'done');
+});
+
+test('opening Mine the next day displays the previous receipt and its Beijing date without another send', async () => {
+  const { f, page } = await opened();
+  await page.onStart(); const previous = page.data.test.requestId;
+  page.onUnload(); f.advance(86400000);
+  const rt = runtime(async (action, payload) => ok(await f.call(action, payload)));
+  const next = rt.instance('pages/notification-test/index.js');
+  await next.onLoad({ from: 'mine' }); await next.onShow(); await next.onCheck();
+  assert.equal(next.data.test.requestId, previous);
+  assert.equal(next.data.receiptLabel, '上次测试');
+  assert.equal(next.data.receiptTime, '2026-09-15 10:00:00');
+  assert.equal(next.data.receiptTimeLabel, '结果记录于 {0}（北京时间）');
+  assert.equal(next.data.balance, 1); assert.equal(f.messages.length, 1);
+  assert.ok(rt.calls.every(({ action, payload }) => action === 'notificationTest.status' && !payload.presented));
+  assert.equal(next.onShareAppMessage().path, '/pages/query/index?from=share_test');
+  assert.equal(next.onShareTimeline().query, 'from=share_timeline');
+  rt.wx.requestSubscribeMessage = async () => ({ [TEMPLATE]: 'accept' });
+  await next.onStart(); await next.onCheck();
+  assert.notEqual(next.data.test.requestId, previous);
+  assert.equal(next.data.receiptLabel, '本次测试');
+  assert.equal(next.data.receiptTime, '2026-09-16 10:00:00');
+  assert.equal(next.data.balance, 0); assert.equal(f.messages.length, 2);
+});
+
+test('receipt shows settlement across Beijing midnight, falling back to the start only when settlement is missing', async () => {
+  const f = await notificationFixture();
+  f.state.now = new Date('2026-09-15T15:59:00Z');
+  const requestId = 'beijing-midnight-receipt';
+  await f.authorize(requestId); f.advance(120000);
+  ok(await f.call('notificationTest.send', { requestId }));
+  let legacy = false;
+  const rt = runtime(async (action, payload) => {
+    const result = ok(await f.call(action, payload));
+    if (legacy && result.test) result.test.settledAt = null;
+    return result;
+  });
+  const page = rt.instance('pages/notification-test/index.js');
+  await page.onLoad({ from: 'mine' }); await page.onShow();
+  assert.equal(page.data.receiptLabel, '上次测试');
+  assert.equal(page.data.receiptTimeLabel, '结果记录于 {0}（北京时间）');
+  assert.equal(page.data.receiptTime, '2026-09-16 00:01:00');
+  legacy = true; await page.onCheck();
+  assert.equal(page.data.receiptTimeLabel, '发起于 {0}（北京时间）');
+  assert.equal(page.data.receiptTime, '2026-09-15 23:59:00');
+  assert.equal(page.data.receiptLabel, '上次测试'); assert.equal(f.messages.length, 1);
 });
 
 test('lost send response is recovered with the same ID and no second authorization, message or debit', async () => {
@@ -96,6 +145,7 @@ test('a test-message landing records only detail viewing, without sending or inv
   await reopened.onLoad({ requestId });
   await reopened.onShow(); await new Promise(setImmediate);
   assert.equal(reopened.data.test.firstOpenedAt, f.state.now.toISOString());
+  assert.equal(reopened.data.receiptLabel, '此消息对应的测试');
   assert.equal(reopened.data.test.feedback, null); assert.equal(f.messages.length, 1);
   assert.ok(rt.calls.some(call => call.action === 'notificationTest.status' && call.payload.presented === true));
 });
@@ -114,10 +164,14 @@ test('opening an old test card preserves a different unfinished local test and r
   await page.onStart(); await page.onContinue(); assert.equal(f.messages.length, 1);
   await page.onViewPending();
   assert.equal(page.data.test.requestId, pendingId); assert.equal(page.data.canContinue, true); assert.equal(page.data.pendingOther, false);
+  assert.equal(page.data.receiptLabel, '待继续的测试');
+  assert.equal(page.data.receiptTimeLabel, '发起于 {0}（北京时间）');
   assert.equal(page.data.test.firstOpenedAt, null, 'local recovery does not invent a message-card opening');
   assert.equal(f.messages.length, 1);
   await page.onContinue();
   assert.equal(page.data.test.status, 'accepted'); assert.equal(page.data.balance, 0); assert.equal(f.messages.length, 2);
+  assert.equal(page.data.receiptLabel, '继续的原测试');
+  await page.onCheck(); assert.equal(page.data.receiptLabel, '继续的原测试');
   assert.equal(rt.storage.has(storageKey), false);
 });
 

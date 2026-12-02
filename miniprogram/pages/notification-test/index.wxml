@@ -2,6 +2,10 @@
 <view class="page test-page">
   <view class="page-heading test-hero"><view class="page-title test-title">{{i18n.t(ui,'体验微信提醒')}}</view></view>
   <view class="card test-card test-main">
+    <view wx:if="{{test}}" class="test-context">
+      <text class="test-context-label">{{i18n.t(ui,(receiptLabel))}}</text>
+      <text wx:if="{{receiptTime}}">{{i18n.m(ui,(receiptTimeLabel),[receiptTime])}}</text>
+    </view>
     <view class="test-progress" aria-label="{{i18n.t(ui,'微信提醒体验进度')}}">
       <view wx:for="{{progress}}" wx:key="id" class="test-progress-step test-progress-{{item.state}}">
         <view class="test-progress-number">{{i18n.t(ui,(index + 1))}}</view><view class="test-progress-title">{{i18n.t(ui,(item.title))}}</view><view class="test-progress-detail">{{i18n.t(ui,(item.detail))}}</view>
@@ -10,7 +14,7 @@
     <block wx:if="{{test}}">
       <view class="test-status-heading"><view class="test-status-dot test-status-{{test.status}}" aria-hidden="true"></view><view class="test-heading">{{i18n.t(ui,(statusTitle))}}</view></view>
       <view class="test-copy test-status-note">{{i18n.t(ui,(statusNote))}}</view>
-      <view class="test-receipt">{{i18n.m(ui,'本次扣除 {0} 次 · 已退回 {1} 次',[(test.charged),(test.refunded)])}}</view>
+      <view class="test-receipt">{{i18n.m(ui,'扣除 {0} 次 · 已退回 {1} 次',[(test.charged),(test.refunded)])}}</view>
       <view wx:if="{{test.status === 'accepted' && test.feedback !== 'received'}}" class="test-inbox-guide">{{i18n.t(ui,'查收位置：返回微信 → 搜索「服务通知」→ 找到果小哨的【测试】消息。')}}</view>
       <view wx:if="{{test.status === 'accepted' || test.status === 'uncertain'}}" class="test-feedback">
         <view class="test-feedback-title">{{i18n.t(ui,'在微信「服务通知」中收到了吗？')}}</view>

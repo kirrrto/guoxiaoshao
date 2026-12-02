@@ -65,6 +65,8 @@ test('test page resumes the original result after sign-in without sending or rec
   const page = rt.instance('pages/notification-test/index.js');
   await page.onLoad({ from: 'follow', requestId, resume: '1' }); await page.onShow();
   assert.equal(page.openedFromMessage, false);
+  assert.equal(page.data.receiptLabel, '原测试');
+  assert.equal(page.data.receiptTime, '', 'legacy receipts without dates never fall back to today');
   assert.equal(page.data.returnLabel, '返回小哨任务');
   assert.ok(rt.calls.every(call => call.action === 'notificationTest.status' && !call.payload.presented));
   page.onGoMine();

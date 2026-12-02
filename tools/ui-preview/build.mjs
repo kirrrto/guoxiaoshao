@@ -482,7 +482,8 @@ for (const scenario of scenarios) {
   });
   const notificationStatus = { 'notification-test-failed': 'failed', 'notification-test-uncertain': 'uncertain', 'notification-test-uncertain-received': 'uncertain', 'notification-test-authorized': 'authorized', 'notification-test-authorized-no-quota': 'authorized', 'notification-test-sending': 'sending', 'notification-test-needs-authorization': 'needs_authorization' }[scenario] || 'accepted';
   const notificationTest = ['notification-test-ready', 'notification-test-no-quota', 'notification-test-loading', 'notification-test-error', 'notification-test-rules'].includes(scenario) ? null : {
-    requestId: 'offline-notification-test', status: notificationStatus,
+    requestId: 'offline-notification-test', status: notificationStatus, createdAt: '2026-09-15T15:59:00Z',
+    settledAt: ['accepted', 'failed', 'uncertain'].includes(notificationStatus) ? '2026-09-15T16:01:00Z' : null,
     charged: ['authorized', 'needs_authorization'].includes(notificationStatus) ? 0 : 1, refunded: scenario === 'notification-test-failed' ? 1 : 0, feedback: null,
   };
   const notificationResult = () => ({ userKey: bootstrap.identity.userKey, ready: true, templateId: 'offline-notification-template',
@@ -1182,12 +1183,12 @@ for (const scenario of scenarios) {
       ] : notificationTestPreview ? ['体验微信提醒', '体验说明', '【测试】非真实放货', page.data.returnLabel, ...(page.data.test || page.data.error || !page.data.ready || page.data.canContinue || page.data.pendingOther ? [page.data.loading ? '读取中' : '查看原测试结果'] : []), ...{
         'notification-test-ready': ['授权并发送测试 · 1 次', '每条消耗1次查询／体验次数', '可用 2 次', '会员同样消耗 1 次额度'],
         'notification-test-no-quota': ['可用 0 次', '去「我的」签到获取次数'],
-        'notification-test-accepted': ['微信已受理', '受理不代表已送达', '我收到了', '暂时没收到'],
+        'notification-test-accepted': ['上次测试', '结果记录于 2026-09-16 00:01:00（北京时间）', '微信已受理', '受理不代表已送达', '我收到了', '暂时没收到'],
         'notification-test-uncertain': ['结果尚未确认', '本次暂不退次数，也不会重复发送', '我收到了', '暂时没收到'],
-        'notification-test-failed': ['明确发送失败，次数已退回', '本次扣除 1 次 · 已退回 1 次'],
+        'notification-test-failed': ['明确发送失败，次数已退回', '扣除 1 次 · 已退回 1 次'],
         'notification-test-received': ['已记录：你确认收到了测试消息', '已确认收到', '返回提醒中心'],
         'notification-test-not-received': ['已记录：暂未收到', '小程序右上角', '订阅消息选项', '手机系统的微信通知权限', '不保证及时弹出锁屏提醒'],
-        'notification-test-authorized': ['已授权，尚未发送', '继续原测试', '将消耗 1 次额度'],
+        'notification-test-authorized': ['待继续的测试', '发起于 2026-09-15 23:59:00（北京时间）', '已授权，尚未发送', '继续原测试', '将消耗 1 次额度'],
         'notification-test-authorized-no-quota': ['已授权，尚未发送', '继续原测试', '无需再次授权'],
         'notification-test-sending': ['正在确认发送结果', '不要重复发送'],
         'notification-test-pending-other': ['另有一条待确认测试', '查看另一个待确认测试'],

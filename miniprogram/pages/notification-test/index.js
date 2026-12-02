@@ -3,6 +3,7 @@ const { call, newId, showError } = require('../../utils/api');
 const { publishQuota, publishQueryBalance, resetSession } = require('../../utils/store');
 const { sourceOf, stageTestReturn, returnToSource } = require('../../utils/journey-context');
 const { shareAppMessage, shareTimeline } = require('../../utils/share');
+const { fmtDateTime } = require('../../utils/format');
 const { testProgress } = require('./notification-test-progress');
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
 const CALL_TIMEOUT_MS = 20000;
@@ -38,7 +39,7 @@ const STATUS = {
 };
 
 Page(require('../../utils/language').page('notification-test', {
-  data: { loading: true, busy: false, ready: false, cost: 1, balance: 0, test: null, progress: testProgress(null), statusTitle: '', statusNote: '', error: null, canContinue: false, pendingOther: false, blocked: false, feedbackNote: '', operationNote: '', checkNote: '', showTestRules: false, showTroubleshooting: false, returnLabel: '返回提醒中心' },
+  data: { loading: true, busy: false, ready: false, cost: 1, balance: 0, test: null, progress: testProgress(null), statusTitle: '', statusNote: '', receiptLabel: '', receiptTime: '', receiptTimeLabel: '', error: null, canContinue: false, pendingOther: false, blocked: false, feedbackNote: '', operationNote: '', checkNote: '', showTestRules: false, showTroubleshooting: false, returnLabel: '返回提醒中心' },
   async onLoad(options = {}) {
     this.retired = false;
     this.visible = false;
@@ -66,14 +67,22 @@ Page(require('../../utils/language').page('notification-test', {
     return !this.retired && context && context.owner === this.userKey && context.epoch === this.accountEpoch
       && (!bootstrapOwner || bootstrapOwner === context.owner);
   },
+  receiptLabel(test, canContinue) {
+    if (!test) return '';
+    if (this.openedFromMessage && this.routeRequestId === test.requestId) return '此消息对应的测试';
+    if (this.sessionTest && this.sessionTest.requestId === test.requestId) return this.sessionTest.label;
+    if (canContinue) return '待继续的测试';
+    return this.routeRequestId === test.requestId ? '原测试' : '上次测试';
+  },
   bindAccount(userKey) {
     if (!userKey) throw Error('暂时无法确认微信账号，请刷新后重试。');
     if (this.userKey !== userKey) {
       // Quota revisions and pending IDs belong to one account. Keep another
       // account's durable intent in its own cache for an explicit later return.
       if ((this.quotaOwner || this.userKey) && (this.quotaOwner || this.userKey) !== userKey && this.bootstrapOwner() !== userKey) resetSession();
+      this.sessionTest = null;
       this.accountEpoch += 1; this.userKey = userKey; this.pending = null; this.openedRecorded = false;
-      this.setData({ canContinue: false, pendingOther: false, test: null, progress: testProgress(null), cost: 1, balance: 0, blocked: false, statusTitle: '', statusNote: '', feedbackNote: '' });
+      this.setData({ canContinue: false, pendingOther: false, test: null, progress: testProgress(null), cost: 1, balance: 0, blocked: false, statusTitle: '', statusNote: '', receiptLabel: '', receiptTime: '', receiptTimeLabel: '', feedbackNote: '' });
     }
     if (!this.returnOwner) this.returnOwner = userKey;
     if (this.returnOwner !== userKey) {
@@ -90,9 +99,10 @@ Page(require('../../utils/language').page('notification-test', {
   },
   stopChangedAccount() {
     this.accountEpoch += 1; this.statusReadEpoch = (this.statusReadEpoch || 0) + 1;
+    this.sessionTest = null;
     this.userKey = null; this.pending = null; this.storageKey = null; this.statusLoading = false;
     this.setData({ busy: false, ready: false, canContinue: false, pendingOther: false,
-      test: null, progress: testProgress(null), cost: 1, balance: 0, blocked: false, statusTitle: '', statusNote: '', feedbackNote: '', operationNote: '',
+      test: null, progress: testProgress(null), cost: 1, balance: 0, blocked: false, statusTitle: '', statusNote: '', receiptLabel: '', receiptTime: '', receiptTimeLabel: '', feedbackNote: '', operationNote: '',
       error: errorText({ code: 'notification_test_account_changed' }) });
   },
   applyResult(result, context = this.accountContext()) {
@@ -112,7 +122,12 @@ Page(require('../../utils/language').page('notification-test', {
     const pendingOther = Boolean(!blocked && this.pending && this.pending.decision === 'accept' && viewedId && this.pending.requestId !== viewedId);
     const matching = Boolean(this.pending && (!test || test.requestId === this.pending.requestId));
     const canContinue = Boolean(matching && !pendingOther && this.pending.decision === 'accept' && (!test || test.status === 'authorized'));
+    const recordedAt = fmtDateTime(test && test.settledAt);
+    const receiptTime = recordedAt !== '—' ? recordedAt : fmtDateTime(test && test.createdAt);
     this.setData({ test, progress: testProgress(test), statusTitle, statusNote,
+      receiptLabel: this.receiptLabel(test, canContinue),
+      receiptTime: receiptTime === '—' ? '' : receiptTime,
+      receiptTimeLabel: recordedAt !== '—' ? '结果记录于 {0}（北京时间）' : '发起于 {0}（北京时间）',
       balance: balance === null ? this.data.balance : balance, blocked, canContinue, pendingOther,
       feedbackNote: test && test.feedback === 'received' ? '已记录：你确认收到了测试消息。'
         : test && test.feedback === 'not_received' ? '已记录：暂未收到。可按下方方法排查。' : '' }, () => this.recordTestOpen());
@@ -219,6 +234,7 @@ Page(require('../../utils/language').page('notification-test', {
       this.routeRequestId = null;
       pending = { requestId: newId('test'), maxCost: this.data.cost, templateId: this.templateId, decision: null };
       if (!this.savePending(pending, context)) { finish(); return Promise.resolve(); }
+      this.sessionTest = { requestId: pending.requestId, label: '本次测试' };
     } catch (error) {
       fail(error);
       finish();
@@ -266,11 +282,12 @@ Page(require('../../utils/language').page('notification-test', {
     }
   },
   async onContinue() {
-    if (this.retired || !this.visible || this.data.busy || this.data.loading || !this.data.ready || this.data.blocked || !this.data.canContinue) return;
+    if (this.retired || !this.visible || this.data.busy || this.data.loading || !this.data.ready || this.data.blocked || !this.data.canContinue || !this.pending) return;
     this.setData({ busy: true, error: null, checkNote: '' });
     const context = this.accountContext();
     try {
-      if (this.pending && this.pending.maxCost !== this.data.cost) this.savePending({ ...this.pending, maxCost: this.data.cost }, context);
+      if (this.pending.maxCost !== this.data.cost) this.savePending({ ...this.pending, maxCost: this.data.cost }, context);
+      this.sessionTest = { requestId: this.pending.requestId, label: '继续的原测试' };
       await this.submitPending(context);
     }
     catch (error) { if (this.contextCurrent(context)) {
