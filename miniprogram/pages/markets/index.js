@@ -16,6 +16,18 @@ const REGION_KEY = 'gxs_markets_region_v1';
 const STOCK_STATES = ['available', 'unavailable', 'pending', 'ineligible'];
 const stamp = () => Date.now();
 
+// Only public products and stores survive a conditional refresh. Station flags,
+// template readiness and last observations always come from the current reply.
+function restoreMarketRows(response, sites, version) {
+  if (!version || response.version !== version || response.format !== 'compact-v1'
+      || !Array.isArray(response.markets) || response.markets.length !== sites.length) return null;
+  const refreshed = sites.map(site => {
+    const market = response.markets.find(row => row && row.code === site.code);
+    return market && { ...market, products: site.products, stores: site.stores };
+  });
+  return refreshed.every(Boolean) ? refreshed : null;
+}
+
 Page(require('../../utils/language').page('markets', {
   ...watch.methods,
   data: {
@@ -108,16 +120,32 @@ Page(require('../../utils/language').page('markets', {
       (async () => {
         try {
           if (force !== true && this.sites && (accountBoundary || stamp() - this.catalogAt < 60000)) return;
-          const response = await call('market.catalog', { format: 'compact-v1' });
+          const sites = this.sites, version = sites && this.catalogVersion;
+          const payload = { format: 'compact-v1' };
+          if (version) payload.ifVersion = version;
+          let response = await call('market.catalog', payload);
           if (!current()) return;
-          const rows = catalogOptions(decodeMarketCatalog(response));
-          if (!rows.length) throw Error('Invalid market catalog');
+          let rows;
+          if (response?.unchanged) {
+            rows = restoreMarketRows(response, sites, version);
+            if (!rows && version) {
+              response = await call('market.catalog', { format: 'compact-v1' });
+              if (!current()) return;
+            }
+          }
+          if (!rows) {
+            if (response?.unchanged) throw Error('Regional catalog version mismatch');
+            rows = catalogOptions(decodeMarketCatalog(response));
+            if (!rows.length) throw Error('Invalid market catalog');
+            this.optionCache.clear();
+          }
           this.sites = rows;
-          this.optionCache.clear();
+          this.catalogVersion = response?.version;
           this.catalogAt = stamp();
         } catch (error) {
           if (!current()) return;
           this.sites = null;
+          this.catalogVersion = null;
           this.catalogError = error.code === 'unknown_action' ? 'unavailableVersion' : 'catalogError';
           this.clearTarget();
         }

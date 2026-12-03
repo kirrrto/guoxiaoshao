@@ -428,6 +428,40 @@ test('a new execution cannot spend or refund a historical debit whose receipt wa
   assert.equal((await f.repo.listLedger(userKeyOf())).filter(row => row.type === 'query_refund').length, 0);
 });
 
+test('an unchanged regional directory sends only fresh station state and keeps both older response formats', async () => {
+  const fetchImpl = fakeFetch({});
+  const config = { internationalMarkets: { JP: true }, internationalMonitoring: { JP: true },
+    internationalNotifications: { JP: true }, collector: { enabled: true },
+    notifications: { enabled: true, templateIds: { restock: 'chinese' } } };
+  const f = createFixture({ config, fetchImpl });
+  const read = async payload => ok(await f.call('market.catalog', payload));
+  const full = await read({ format: 'compact-v1' });
+  assert.match(full.version, /^[a-f0-9]{64}$/);
+  assert.ok(full.values.length && full.markets.every(row => row.productRows.length && row.stores.length));
+  const observed = f.state.now.toISOString();
+  f.repo.insert(C.config, { _id: 'collector_status', state: 'running', updatedAt: observed,
+    markets: { JP: { state: 'running', intervalMs: 90000, lastSuccessAt: observed, health: { state: 'healthy' } } } });
+  await f.repo.saveConfig({ ...config, internationalMarkets: { JP: false },
+    notifications: { enabled: true, templateIds: { restock: 'chinese', restockEn: 'english' } } });
+  const status = await read({ format: 'compact-v1', ifVersion: full.version });
+  assert.equal(status.unchanged, true);
+  assert.equal(status.version, full.version);
+  assert.equal('values' in status, false);
+  const fresh = await read({ format: 'compact-v1' });
+  for (const row of status.markets) {
+    const { productRows, stores, ...expected } = fresh.markets.find(site => site.code === row.code);
+    assert.deepEqual(row, expected);
+  }
+  const jp = status.markets.find(row => row.code === 'JP');
+  assert.deepEqual([jp.enabled, jp.monitorEnabled, jp.monitorStale, jp.monitorLastSuccessAt, jp.notificationsEnabledEn],
+    [false, true, false, observed, true]);
+  f.advance(60000);
+  assert.equal((await read({ format: 'compact-v1', ifVersion: full.version })).markets[0].monitorStale, true);
+  assert.deepEqual(await read({ format: 'compact-v1', ifVersion: 'old-directory' }), await read({ format: 'compact-v1' }));
+  assert.deepEqual(await read({ ifVersion: full.version }), await read({}));
+  assert.equal(fetchImpl.calls.length, 0);
+});
+
 test('compact regional directories round trip with every current product and no mainland SKU substitution', async () => {
   const f = createFixture();
   const compressed = ok(await f.call('market.catalog', { format: 'compact-v1' }));

@@ -9,7 +9,7 @@ const { accountLimits, ANNUAL_LIMITS } = require('../rules/membership');
 const { isRetiredPartNumber, retiredProductMessage } = require('../rules/follow-access');
 const { recordObservations } = require('../engine/observations');
 const { isProductIdentity } = require('../rules/product-target');
-const { MARKETS, findMarket, findMarketProduct, catalog } = require('../markets');
+const { MARKETS, findMarket, findMarketProduct, catalog, catalogVersion } = require('../markets');
 const { storeFreeQueryStartsAt } = require('../market-catalog');
 const { isValidTemplateId } = require('../config');
 const { monitoringSnapshot } = require('../monitor-readiness');
@@ -129,7 +129,9 @@ async function marketCatalog(ctx, payload = {}) {
   const worker = status && monitoringSnapshot(config, status, ctx.now).collector;
   const workerReady = worker && !worker.stale && !['error', 'not_deployed', 'no_lease', 'stopped', 'disabled'].includes(worker.state);
   const compact = payload.format === 'compact-v1';
-  return { ...(compact ? { format: catalog.format, values: catalog.values } : {}), markets: MARKETS.map(site => {
+  const unchanged = compact && payload.ifVersion === catalogVersion;
+  const header = compact ? { format: catalog.format, version: catalogVersion, ...(unchanged ? { unchanged: true } : { values: catalog.values }) } : {};
+  return { ...header, markets: MARKETS.map(site => {
     const monitorEnabled = config.collector.enabled === true && config.internationalMonitoring?.[site.code] === true;
     const notify = monitorEnabled && config.notifications.enabled === true && config.internationalNotifications?.[site.code] === true;
     const region = monitorEnabled && status?.markets?.[site.code];
@@ -137,8 +139,9 @@ async function marketCatalog(ctx, payload = {}) {
     const observed = region ? Date.parse(region.lastSuccessAt) : NaN;
     const monitorStale = !(workerReady && monitorIntervalMs && region.state === 'running' && region.health?.state === 'healthy'
       && Number.isFinite(observed) && observed <= ctx.now.getTime() && !(region.admissionUntil > ctx.now.getTime()));
-    const { products, ...metadata } = site;
-    return { ...metadata, ...(compact ? { productRows: catalog.regions[site.code] } : { products }),
+    const { products, stores, ...metadata } = site;
+    const directory = unchanged ? {} : { stores, ...(compact ? { productRows: catalog.regions[site.code] } : { products }) };
+    return { ...metadata, ...directory,
       enabled: config.internationalMarkets?.[site.code] === true, memberQueryAvailable: MEMBER_QUERY_MARKETS.includes(site.code), monitorEnabled,
       monitorIntervalMs, monitorStale, monitorLastSuccessAt: Number.isFinite(observed) && observed <= ctx.now.getTime() ? new Date(observed).toISOString() : null,
       notificationsEnabled: notify && isValidTemplateId(ids.restock),

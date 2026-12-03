@@ -8,6 +8,15 @@
 // Keep technical details and complete acceptance records in release documents.
 const RELEASE_NOTES = [
   {
+    version: '4.0.5',
+    title: '其他站点加载优化',
+    dateText: '版本记录 · 2026-12-03',
+    highlights: [
+      '再次打开其他站点，商品和门店未变时会节省流量。',
+      '查询和提醒的可用状态仍会随页面刷新。',
+    ],
+  },
+  {
     version: '4.0.4',
     title: '页面加载与弱网重试',
     dateText: '版本记录 · 2026-12-03',

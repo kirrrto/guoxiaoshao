@@ -153,8 +153,8 @@
     },
     {
       "path": "markets.js",
-      "bytes": 1166,
-      "sha256": "9adf17778f5c87e7e33fbd96652b2ed8537b80e5aacb51c1782f8608056037b8"
+      "bytes": 1474,
+      "sha256": "34793d88b06ab9a7d179fbf623453e0c1731fbc870ab78581e66cef41e81d49a"
     },
     {
       "path": "member-redemption.js",

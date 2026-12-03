@@ -714,6 +714,55 @@ test('a cached annual or monthly pass cannot allow regional watches after its en
   assert.ok(next.member);assert.equal(next.canWatch,false);assert.equal(next.launchRestricted,true);
 });
 
+test('regional return visits reuse static options, refresh station state and recover from a mismatched or failed response', async () => {
+  const server = createFixture({ config: { internationalMarkets: { JP: true }, internationalMonitoring: { JP: true } } });
+  const serve = async payload => (await server.call('market.catalog', payload)).data;
+  const { page, rt, state, handlers } = await setup({ 'market.catalog': serve }, { market: 'JP' });
+  const catalogCalls = () => rt.calls.filter(c => c.action === 'market.catalog').map(c => c.payload);
+  const first = page.site(), firstOptions = page.optionsFor(first, 'en'), version = page.catalogVersion;
+  assert.equal(catalogCalls().length, 1);
+  assert.equal(catalogCalls()[0].ifVersion, undefined);
+  await server.repo.saveConfig({ internationalMarkets: { JP: false }, internationalMonitoring: { JP: false } });
+  await page.onPullDownRefresh();
+  assert.equal(catalogCalls()[1].ifVersion, version);
+  assert.equal(page.site().products, first.products);
+  assert.equal(page.site().stores, first.stores);
+  assert.equal(page.site().enabled, false);
+  assert.equal(page.site().monitorEnabled, false);
+  assert.equal(page.optionsFor(page.site(), 'en'), firstOptions);
+  rt.load('utils/language.js').setLanguage('en');
+  assert.ok(page.data.product.label);
+  state.owner = 'Bob'; state.member = false;
+  rt.load('utils/store.js').resetSession();
+  await page.onPullDownRefresh();
+  assert.equal(page.owner, 'Bob');
+  assert.equal(page.data.canQuery, false);
+  assert.equal(page.data.watchEnabled, false);
+  // If a proxy sends a delta for the wrong data, recover with one foreground full read.
+  handlers['market.catalog'] = async payload => payload.ifVersion
+    ? { format: 'compact-v1', version: 'different-directory', unchanged: true, markets: [] } : serve(payload);
+  await page.onPullDownRefresh();
+  assert.deepEqual(catalogCalls().slice(-2).map(p => p.ifVersion), [version, undefined]);
+  assert.notEqual(page.site().products, first.products);
+  assert.equal(page.catalogVersion, version);
+  // A failed refresh closes the controls. Network recovery negotiates from a full catalog again.
+  handlers['market.catalog'] = () => { throw Error('catalog unavailable'); };
+  await page.onPullDownRefresh();
+  assert.ok(page.data.catalogError);
+  assert.equal(page.data.canQuery, false);
+  handlers['market.catalog'] = async () => {
+    const legacy = await serve({ format: 'compact-v1' });
+    delete legacy.version;
+    return legacy;
+  };
+  await page.onNetworkRestored();
+  assert.equal(catalogCalls().at(-1).ifVersion, undefined);
+  assert.ok(page.data.product && !page.data.catalogError);
+  await page.onPullDownRefresh();
+  assert.equal(catalogCalls().at(-1).ifVersion, undefined);
+  assert.equal(rt.calls.some(c => ['market.pickup', 'market.watch'].includes(c.action)), false);
+});
+
 test('every published regional configuration is reachable and distinguishable in both languages through the real compact directory', async () => {
   const server = createFixture();
   const { page, rt } = await setup({

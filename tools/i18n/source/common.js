@@ -1,4 +1,7 @@
 module.exports = {
+  '其他站点加载优化': 'Regional store updates',
+  '再次打开其他站点，商品和门店未变时会节省流量。': 'Reopening Other Stores uses less data when the products and stores are unchanged.',
+  '查询和提醒的可用状态仍会随页面刷新。': 'Refreshing the page keeps query and alert availability up to date.',
   '页面加载与弱网重试': 'Page loading and network retries',
   '从微信直接打开到期提醒或提醒测试，会少加载与当前页面无关的数据。': 'Opening a deadline or a notification test from WeChat now uses fewer requests.',
   '网络响应很慢时，读取商品目录或账户信息会更早提示重试。': 'If your connection is very slow, you can retry catalog and account reads sooner.',
