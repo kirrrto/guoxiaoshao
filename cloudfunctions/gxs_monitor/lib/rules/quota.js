@@ -7,6 +7,8 @@ const { dayKey } = require('../time');
  * concurrent requests can never grant or debit twice.
  */
 
+const NON_REWARD_CREDITS = Object.freeze(['query_refund', 'notification_test_refund', 'admin_grant']);
+
 const DEFAULT_CONFIG = Object.freeze({
   signinReward: 1,
   taskReward: 1,
@@ -56,4 +58,4 @@ function canAfford(balance, cost) {
   return Number.isInteger(balance) && balance >= cost;
 }
 
-module.exports = { DEFAULT_CONFIG, resolveConfig, legacyTaskEvidence, grantableAmount, ledgerIds, canAfford };
+module.exports = { NON_REWARD_CREDITS, DEFAULT_CONFIG, resolveConfig, legacyTaskEvidence, grantableAmount, ledgerIds, canAfford };

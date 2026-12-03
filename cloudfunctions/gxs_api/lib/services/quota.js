@@ -28,7 +28,7 @@ async function signin(ctx, payload = {}) {
   const result = await ctx.repo.grantReward({ entry: ledgerEntry(ctx, user, {
     _id: ledgerIds.signin(user._id, snapshot.dayKey), type: 'signin_reward', delta: 0,
   }), config: cfg, reward: cfg.signinReward, grantedToday: snapshot.grantedToday, rewardSnapshot: snapshot });
-  const refreshed = await quotaSnapshot(ctx, await ctx.repo.getUser(user._id));
+  const refreshed = await quotaSnapshot(ctx, result.quotaAccount);
   return { granted: result.amount, reason: result.reason === 'already_completed' ? 'already_signed_in' : result.reason, quota: refreshed };
 }
 
@@ -48,7 +48,7 @@ async function completeTask(ctx, payload) {
   const result = await ctx.repo.grantReward({ entry: ledgerEntry(ctx, user, {
     _id: ledgerIds.task(user._id, snapshot.dayKey, taskId), type: 'task_reward', delta: 0, extra: { taskId },
   }), config: cfg, reward, grantedToday: snapshot.grantedToday, rewardSnapshot: snapshot });
-  const refreshed = await quotaSnapshot(ctx, await ctx.repo.getUser(user._id));
+  const refreshed = await quotaSnapshot(ctx, result.quotaAccount);
   return { granted: result.amount, reason: result.reason, quota: refreshed };
 }
 

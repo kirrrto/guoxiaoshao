@@ -81,6 +81,41 @@ test('sign-in grants once per Beijing day and respects caps', async () => {
   assert.equal(nextDay.quota.balance, 2);
 });
 
+test('concurrent sign-ins write each account once and return its committed quota without refetching users', async () => {
+  const f = createFixture();
+  const accounts = [userContext(), userContext('independent-signin-owner')];
+  await Promise.all(accounts.map(context => f.call('user.bootstrap', {}, context)));
+  const reads = [], writes = [];
+  const getUser = f.repo.getUser.bind(f.repo);
+  f.repo.getUser = id => { reads.push(id); return getUser(id); };
+  f.repo.transactionWriteHook = (collection, doc) => writes.push([collection, doc.userKey || doc._id]);
+
+  const responses = await Promise.all(accounts.flatMap(context => [
+    f.call('quota.signin', {}, context), f.call('quota.signin', {}, context),
+  ]));
+  for (const [index, context] of accounts.entries()) {
+    const key = userKeyOf(context.FROM_OPENID);
+    const results = responses.slice(index * 2, index * 2 + 2).map(ok);
+    assert.equal(results.reduce((sum, result) => sum + result.granted, 0), 1);
+    assert.equal(reads.filter(id => id === key).length, 2, 'only initial identity/account reads');
+    assert.deepEqual(writes.filter(([, id]) => key === id).map(([c]) => c), ['gxs_quota_ledger', 'gxs_users']);
+    assert.ok(results.every(({ quota }) => quota.signedInToday && quota.balance === 1 && quota.revision === 1));
+    assert.equal((await getUser(key)).quota.balance, 1);
+  }
+});
+
+test('a failed sign-in account write rolls back its ledger and can be retried once', async () => {
+  const f = createFixture();
+  const boot = ok(await f.call('user.bootstrap'));
+  f.repo.transactionWriteHook = collection => { if (collection === 'gxs_users') throw Error('injected write failure'); };
+  failWith(await f.call('quota.signin'), 'internal_error');
+  assert.deepEqual((await f.repo.listLedger(boot.identity.userKey)), []);
+  assert.deepEqual(ok(await f.call('user.bootstrap')).quota, boot.quota);
+  f.repo.transactionWriteHook = null;
+  assert.equal(ok(await f.call('quota.signin')).granted, 1);
+  assert.equal(ok(await f.call('quota.signin')).granted, 0);
+});
+
 test('legacy zero earning limits cannot disable daily check-in across Beijing midnight', async () => {
   const f = createFixture({ start: '2026-11-23T15:59:59.999Z', config: { quota: { dailyGrantCap: 0, signinReward: 0, balanceCap: 2 } } });
   const signin = async () => ok(await f.call('quota.signin'));

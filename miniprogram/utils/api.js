@@ -29,7 +29,7 @@ function newClientTraceId() {
   return word() + word();
 }
 
-function callWithDeadline(cloud, action, payload, clientTraceId) {
+function callWithDeadline(cloud, action, payload, clientTraceId, timeoutMs) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       const error = new Error('cloud.callFunction timeout');
@@ -37,14 +37,13 @@ function callWithDeadline(cloud, action, payload, clientTraceId) {
       // doubles server load and makes a slow connection wait for 24.8 seconds.
       error.localDeadline = true;
       reject(error);
-    },
-      RETRYABLE_READS.has(action) ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS);
+    }, timeoutMs);
     let request;
     try {
       const data = { action, payload, clientTraceId };
       const safeRead = RETRYABLE_READS.has(action);
       request = typeof cloud.callPreviewAction === 'function'
-        ? cloud.callPreviewAction(data, safeRead ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS, safeRead)
+        ? cloud.callPreviewAction(data, timeoutMs, safeRead)
         : cloud.callFunction({ name: cloudConfig.apiFunction, data });
     }
     catch (error) { clearTimeout(timer); reject(error); return; }
@@ -71,10 +70,13 @@ async function callWithRetry(action, payload) {
     return await callOnce(action, payload, 1);
   } catch (error) {
     if (!RETRYABLE_READS.has(action) || !error || !error.retryable || generation !== readGeneration) throw error;
+    // A native timeout may arrive just before our JS timer. A retry shares
+    // the first attempt's budget, including time spent backing off.
+    const deadline = Date.now() + READ_TIMEOUT_MS - error.details.durationMs;
+    if (Date.now() + RETRY_DELAY_MS >= deadline) throw error;
     await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
-    // A new account or confirmed write may have retired this read during backoff.
-    if (generation !== readGeneration) throw error;
-    return callOnce(action, payload, 2, { generation, error });
+    if (generation !== readGeneration || Date.now() >= deadline) throw error;
+    return callOnce(action, payload, 2, { generation, error, deadline });
   }
 }
 
@@ -101,9 +103,12 @@ async function callOnce(action, payload, attempt, retry) {
   }
   let response;
   startedAt = Date.now();
+  const timeoutMs = retry ? Math.min(READ_TIMEOUT_MS, retry.deadline - startedAt)
+    : RETRYABLE_READS.has(action) ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS;
+  if (retry && timeoutMs <= 0) throw retry.error;
   const clientTraceId = newClientTraceId();
   try {
-    response = await callWithDeadline(cloud, action, payload, clientTraceId);
+    response = await callWithDeadline(cloud, action, payload, clientTraceId, timeoutMs);
   } catch (error) {
     if (error && ['rate_limited', 'query_account_changed'].includes(error.code)) {
       throw new ApiError(error.code, error.message, error.details);

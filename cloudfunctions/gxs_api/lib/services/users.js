@@ -4,7 +4,7 @@ const { dayKey } = require('../time');
 const { MEMBER_QUERY_MARKETS } = require('../rules/regional-query-access');
 const { membershipSnapshot, accountLimits } = require('../rules/membership');
 const { ensurePlanMetadata, ensureOutageCompensation, ensureLaunchCelebrationGift } = require('../rules/member-plan');
-const { resolveConfig, legacyTaskEvidence } = require('../rules/quota');
+const { resolveConfig, legacyTaskEvidence, NON_REWARD_CREDITS } = require('../rules/quota');
 const { maskOpenid } = require('../identity');
 const { monitoringSnapshot } = require('../monitor-readiness');
 const { paymentProduct, paymentProducts } = require('../payment/service');
@@ -123,12 +123,12 @@ async function quotaSnapshot(ctx, user) {
   const today = dayKey(ctx.now);
   const stored = user.quota && user.quota.dailyRewardSnapshot;
   // This summary is updated with the reward ledger in the same transaction.
-  // Older documents and a new business day fall back to the complete ledger.
+  // Older documents and a new business day read all reward rows for that day.
   let summary = stored && stored.version === 1 && stored.dayKey === today ? stored : null;
   if (!summary) {
-    const entries = await ctx.repo.listLedger(user._id, { dayKey: today, limit: Infinity });
+    const entries = await ctx.repo.listLedger(user._id, { dayKey: today, limit: Infinity, rewardsOnly: true });
     summary = {
-      grantedToday: entries.filter(e => e.delta > 0 && !['query_refund', 'notification_test_refund', 'admin_grant'].includes(e.type)).reduce((sum, e) => sum + e.delta, 0),
+      grantedToday: entries.filter(e => e.delta > 0 && !NON_REWARD_CREDITS.includes(e.type)).reduce((sum, e) => sum + e.delta, 0),
       signedInToday: entries.some(e => e.type === 'signin_reward'),
       tasksDoneToday: [...new Set(entries.filter(e => e.type === 'task_reward').map(e => e.taskId))],
     };

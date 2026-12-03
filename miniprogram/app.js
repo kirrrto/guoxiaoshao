@@ -111,18 +111,22 @@ App({
   onHide() { this.runtimeVisibility = 'background'; },
 
   prepareEntryCloud(options, { prewarm = false } = {}) {
-    const path = options && options.path;
+    const path = (options?.path || 'pages/query/index').replace(/^\//, '');
     // The guide renders from the bundled catalog. Its first later business
     // action can establish a connection through the usual API client.
-    if (this.globalData.singlePage || path === 'pages/guide/index' || path === '/pages/guide/index' || !isOnline()) return;
+    if (this.globalData.singlePage || path === 'pages/guide/index' || !isOnline()) return;
     this.cloudReady = this.ensureCloud();
     this.cloudReady.catch(() => {});
-    if (prewarm) {
+    // Only prefetch data used by this landing page. Deadline and reminder-test
+    // detail calls return their own authenticated account and need no catalog.
+    const needsCatalog = ['pages/query/index', 'pages/follow/index', 'pages/history/index'].includes(path);
+    const needsAccount = needsCatalog || ['pages/markets/index', 'pages/mine/index', 'pages/notice-board/index'].includes(path);
+    if (prewarm && needsAccount) {
       this.cloudReady.then(cloud => {
         if (cloud && typeof cloud.callPreviewAction === 'function' && !this.globalData.singlePage) {
           const store = require('./utils/store');
           store.getBootstrap().catch(() => {});
-          store.getCatalog().catch(() => {});
+          if (needsCatalog) store.getCatalog().catch(() => {});
         }
       }, () => {});
     }

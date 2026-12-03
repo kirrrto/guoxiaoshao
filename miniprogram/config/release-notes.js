@@ -8,6 +8,15 @@
 // Keep technical details and complete acceptance records in release documents.
 const RELEASE_NOTES = [
   {
+    version: '4.0.4',
+    title: '页面加载与弱网重试',
+    dateText: '版本记录 · 2026-12-03',
+    highlights: [
+      '从微信直接打开到期提醒或提醒测试，会少加载与当前页面无关的数据。',
+      '网络响应很慢时，读取商品目录或账户信息会更早提示重试。',
+    ],
+  },
+  {
     version: '4.0.3',
     title: '商品选配与会员购买',
     dateText: '版本记录 · 2026-12-03',

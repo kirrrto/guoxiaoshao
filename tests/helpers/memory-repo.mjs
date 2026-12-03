@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { COLLECTIONS } = require('../../cloudfunctions/gxs_api/lib/collections.js');
+const { NON_REWARD_CREDITS } = require('../../cloudfunctions/gxs_api/lib/rules/quota.js');
 const { atomicMethods } = require('../../cloudfunctions/gxs_api/lib/repo/atomic-ops.js');
 const { selectObservationCoverage } = require('../../cloudfunctions/gxs_api/lib/repo/observation-storage.js');
 const { ALERT_TYPES } = require('../../cloudfunctions/gxs_api/lib/engine/events.js');
@@ -80,8 +81,11 @@ export function createMemoryRepo(seed = {}) {
       return all(COLLECTIONS.orders).filter(row => row._id <= throughId && (!afterId || row._id > afterId)).sort(byAsc('_id'))
         .slice(0, Math.min(100, Math.max(1, Math.floor(Number(limit) || 100))));
     },
-    async listLedger(userKey, { dayKey, limit } = {}) {
-      return all(COLLECTIONS.ledger).filter(e => e.userKey === userKey && (!dayKey || e.dayKey === dayKey)).sort(byDesc('createdAt')).slice(0, limit || 50);
+    async listLedger(userKey, { dayKey, limit, rewardsOnly = false } = {}) {
+      const rows = all(COLLECTIONS.ledger).filter(e => e.userKey === userKey && (!dayKey || e.dayKey === dayKey));
+      const selected = rewardsOnly ? rows.filter(e => ['signin_reward', 'task_reward'].includes(e.type)
+        || (e.delta > 0 && !NON_REWARD_CREDITS.includes(e.type))) : rows;
+      return selected.sort(byDesc('createdAt')).slice(0, limit || 50);
     },
     async getConfig() { return get(COLLECTIONS.config, 'runtime'); },
     async saveConfig(config) { put(COLLECTIONS.config, { ...config, _id: 'runtime' }); },

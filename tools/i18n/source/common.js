@@ -1,4 +1,7 @@
 module.exports = {
+  '页面加载与弱网重试': 'Page loading and network retries',
+  '从微信直接打开到期提醒或提醒测试，会少加载与当前页面无关的数据。': 'Opening a deadline or a notification test from WeChat now uses fewer requests.',
+  '网络响应很慢时，读取商品目录或账户信息会更早提示重试。': 'If your connection is very slow, you can retry catalog and account reads sooner.',
   '商品选配与会员购买': 'Product options and membership checkout',
   '版本记录 · 2026-12-03': 'Version record · 2026-12-03',
   '在其他站点切换颜色时，会优先保留已选容量、网络和玻璃配置。': 'When you change the finish at a regional store, your storage, connectivity and glass options are kept when available.',

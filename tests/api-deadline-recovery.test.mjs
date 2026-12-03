@@ -126,3 +126,38 @@ test('a synchronously throwing platform request releases its deadline', async ()
   await assert.rejects(rt.load('utils/api.js').call('query.pickup'), error => error.code === 'call_failed');
   assert.equal(rt.timers.size, 0);
 });
+
+test('a late native timeout does not repeat a read after its recovery budget is spent', async t => {
+  let now = 100000, calls = 0;
+  t.mock.method(Date, 'now', () => now);
+  const rt = runtime(undefined, { realApi: true });
+  rt.app.ensureCloud = async () => ({ callPreviewAction: async () => {
+    calls++;
+    now += 11990;
+    throw Object.assign(Error('request:fail timeout'), { errMsg: 'request:fail timeout' });
+  } });
+  const pending = rt.load('utils/api.js').call('follow.list');
+  pending.catch(() => {});
+  await settle();
+  assert.equal(rt.timers.size, 0, 'a second 12-second window would amplify an already slow request');
+  await assert.rejects(pending, error => error.code === 'call_failed');
+  assert.equal(calls, 1);
+});
+
+test('an early failed read shares its remaining deadline with retry and backoff', async t => {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const budgets = [];
+  const rt = runtime(undefined, { realApi: true });
+  rt.app.ensureCloud = async () => ({ callPreviewAction: async (_data, limit) => {
+    budgets.push(limit);
+    if (budgets.length === 1) { now += 7000; throw Error('request:fail network'); }
+    return response('fresh');
+  } });
+  const pending = rt.load('utils/api.js').call('follow.list');
+  await settle();
+  now += 800;
+  await rt.nextTimer();
+  assert.equal(await pending, 'fresh');
+  assert.deepEqual(budgets, [12000, 4200]);
+});

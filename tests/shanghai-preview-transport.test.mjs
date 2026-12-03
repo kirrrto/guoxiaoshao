@@ -411,3 +411,53 @@ test('a native deadline authorization stays on disk through a gateway failure an
   assert.equal(reopened.data.pending, false);
   reopened.onUnload();
 });
+
+test('cold deadline and reminder-test entries fetch their own records without unrelated account or mainland catalog reads', async () => {
+  for (const [route, action] of [['deadlines', 'deadline.list'], ['notification-test', 'notificationTest.status']]) {
+    const rt = runtime(undefined, { realApi: true });
+    rt.wx.getAccountInfoSync = () => ({ miniProgram: { appId: consumerAppid, envVersion: 'release' } });
+    const b = bridge(request => {
+      const data = {
+        'catalog.get': { unchanged: true },
+        'user.bootstrap': { identity: { userKey: 'owner' } },
+        'deadline.list': { userKey: 'owner', items: [], capability: {} },
+        'notificationTest.status': { userKey: 'owner', ready: true, balance: 1, quotaRevision: 1, cost: 1 },
+      }[request.data.action];
+      return { statusCode: 200, data: { ok: true, data } };
+    });
+    Object.assign(rt.wx, b.wx);
+    rt.load('app.js');
+    const path = 'pages/' + route + '/index';
+    rt.app.onLaunch({ path });
+    const page = rt.instance(path + '.js');
+    await Promise.all([page.onLoad(), page.onShow()]);
+    await new Promise(setImmediate);
+    assert.equal(page.data.ready, true);
+    assert.deepEqual(b.calls.filter(r => r.url.endsWith('/action')).map(r => r.data.action), [action]);
+    assert.equal(b.count(), 1);
+  }
+});
+
+test('entry prefetch matches the opened route and preserves default and shared-landing startup', async () => {
+  const routes = [
+    [undefined, ['catalog.get', 'user.bootstrap']],
+    ['/pages/query/index', ['catalog.get', 'user.bootstrap']],
+    ['pages/follow/index', ['catalog.get', 'user.bootstrap']],
+    ['pages/history/index', ['catalog.get', 'user.bootstrap']],
+    ['pages/markets/index', ['user.bootstrap']],
+    ['pages/mine/index', ['user.bootstrap']],
+    ['pages/notice-board/index', ['user.bootstrap']],
+    ['pages/guide/index', []],
+  ];
+  for (const [path, actions] of routes) {
+    const rt = runtime(undefined, { realApi: true });
+    rt.wx.getAccountInfoSync = () => ({ miniProgram: { appId: consumerAppid, envVersion: 'release' } });
+    const b = bridge(r => ({ statusCode: 200, data: { ok: true, data: r.data.action === 'catalog.get'
+      ? { unchanged: true } : { identity: { userKey: 'owner' } } } }));
+    Object.assign(rt.wx, b.wx);
+    rt.load('app.js');
+    rt.app.onLaunch({ path });
+    await new Promise(setImmediate);
+    assert.deepEqual(b.calls.filter(r => r.url.endsWith('/action')).map(r => r.data.action).sort(), actions, path);
+  }
+});

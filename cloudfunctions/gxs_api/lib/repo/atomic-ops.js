@@ -7,7 +7,7 @@ const { COLLECTIONS: C } = require('../collections');
 const { ApiError } = require('../errors');
 const { dayKey } = require('../time');
 const { decideLiveQuery, decideMarketQuery, decideHistoryQuery } = require('../rules/access');
-const { DEFAULT_CONFIG: QUOTA_DEFAULTS, grantableAmount, legacyTaskEvidence, ledgerIds } = require('../rules/quota');
+const { NON_REWARD_CREDITS, DEFAULT_CONFIG: QUOTA_DEFAULTS, grantableAmount, legacyTaskEvidence, ledgerIds } = require('../rules/quota');
 const { isMember, hasAdminTestAccess, hasFreeReminder, canUseReminders, canWatchMarkets, validateFollowLimits, memberLimits, accountLimits, followAllowance, planSnapshot } = require('../rules/membership');
 const { OUTAGE_COMPENSATION_ORDER_ID, purchasedPlan, needsPlanMetadata, resolvePlanMetadata, needsOutageCompensation } = require('../rules/member-plan');
 const membershipEntitlements = require('../rules/membership-entitlements');
@@ -60,17 +60,27 @@ async function applyLedgerIn(tx, entry) {
     if (existing.userKey !== entry.userKey || existing.type !== entry.type || existing.delta !== entry.delta || (entry.partNumber && existing.partNumber && entry.partNumber !== existing.partNumber)) throw new ApiError('ledger_id_conflict', '该操作编号已用于不同的次数变更');
     return { applied: false, entry: existing, balance: user.quota.balance, user };
   }
+  return insertLedgerIn(tx, user, entry);
+}
+
+// The caller has checked this ledger ID in the same transaction.
+async function insertLedgerIn(tx, user, entry, rewardState) {
   const before = Number.isInteger(user.quota && user.quota.balance) ? user.quota.balance : 0;
   const after = before + entry.delta;
   if (!Number.isInteger(entry.delta) || after < 0) throw new ApiError('insufficient_credits', '次数不足');
   const stored = { ...entry, balanceBefore: before, balanceAfter: after };
   user.quota = { ...user.quota, balance: after, revision: (Number.isInteger(user.quota.revision) ? user.quota.revision : 0) + 1, updatedAt: entry.createdAt };
-  // Any reward ledger writer invalidates the cached daily summary first.
-  // grantReward restores a complete summary in this same transaction.
-  if (entry.delta > 0 && !['query_refund', 'notification_test_refund', 'admin_grant'].includes(entry.type)) user.quota.dailyRewardSnapshot = null;
+  // A reward and its complete daily summary are persisted in the same user write.
+  if (rewardState) Object.assign(user.quota, rewardState);
+  else if (entry.delta > 0 && !NON_REWARD_CREDITS.includes(entry.type)) user.quota.dailyRewardSnapshot = null;
   await tx.put(C.ledger, stored);
   await tx.put(C.users, user);
   return { applied: true, entry: stored, balance: after, user };
+}
+
+function rewardResult(user, amount, reason) {
+  return { applied: amount > 0, amount, reason, balance: user.quota.balance,
+    quotaAccount: { _id: user._id, quota: user.quota, taskEvidence: user.taskEvidence || {} } };
 }
 
 async function closeExpiredQuery(tx, record, user, nowIso, reason = 'query_expired', restrictionEndsAt) {
@@ -316,10 +326,10 @@ function atomicMethods(run, { readUpstreamBreaker } = {}) {
       const user = await tx.get(C.users, entry.userKey);
       if (!user) throw new ApiError('user_missing', '用户不存在');
       const existing = await tx.get(C.ledger, entry._id);
-      if (existing) return { applied: false, amount: 0, reason: 'already_completed', balance: user.quota.balance };
+      if (existing) return rewardResult(user, 0, 'already_completed');
       if (entry.type === 'task_reward') {
         const proof = legacyTaskEvidence(user, entry.dayKey);
-        if (!proof || entry.taskId !== 'view_history') return { applied: false, amount: 0, reason: 'reward_disabled', balance: user.quota.balance };
+        if (!proof || entry.taskId !== 'view_history') return rewardResult(user, 0, 'reward_disabled');
         if (proof.evidenceQueryId) {
           const evidence = await tx.get(C.queries, proof.evidenceQueryId);
           if (!evidence || evidence.userKey !== entry.userKey || evidence.kind !== 'history' || evidence.status !== 'success'
@@ -328,7 +338,7 @@ function atomicMethods(run, { readUpstreamBreaker } = {}) {
           }
         }
       }
-      if (reward === 0) return { applied: false, amount: 0, reason: 'reward_disabled', balance: user.quota.balance };
+      if (reward === 0) return rewardResult(user, 0, 'reward_disabled');
       const tracked = user.quota.rewardDay === entry.dayKey ? user.quota.grantedToday || 0 : 0;
       const persistedSummary = user.quota.dailyRewardSnapshot;
       const summaries = [persistedSummary, args.rewardSnapshot].filter(s => s && s.dayKey === entry.dayKey);
@@ -337,17 +347,15 @@ function atomicMethods(run, { readUpstreamBreaker } = {}) {
       const signin = entry.type === 'signin_reward';
       const amount = signin ? Math.max(0, Math.min(QUOTA_DEFAULTS.signinReward, QUOTA_DEFAULTS.balanceCap - user.quota.balance))
         : grantableAmount({ balance: user.quota.balance, grantedToday: total, reward }, config);
-      if (!amount) return { applied: false, amount: 0, reason: !signin && total >= config.dailyGrantCap ? 'daily_cap_reached' : 'balance_cap_reached', balance: user.quota.balance };
-      const result = await applyLedgerIn(tx, { ...entry, delta: amount });
-      result.user.quota = { ...result.user.quota, rewardDay: entry.dayKey, grantedToday: total + amount };
+      if (!amount) return rewardResult(user, 0, !signin && total >= config.dailyGrantCap ? 'daily_cap_reached' : 'balance_cap_reached');
       const summary = { version: 1, dayKey: entry.dayKey, grantedToday: total + amount,
         signedInToday: entry.type === 'signin_reward' || summaries.some(s => s.signedInToday),
         tasksDoneToday: [...new Set([...summaries.flatMap(s => s.tasksDoneToday || []), ...(entry.type === 'task_reward' ? [entry.taskId] : [])])],
       };
       // Never replace a newer day's cache with a request begun before midnight.
-      result.user.quota.dailyRewardSnapshot = persistedSummary && persistedSummary.dayKey > entry.dayKey ? persistedSummary : summary;
-      await tx.put(C.users, result.user);
-      return { applied: true, amount, reason: null, balance: result.balance };
+      await insertLedgerIn(tx, user, { ...entry, delta: amount }, { rewardDay: entry.dayKey, grantedToday: total + amount,
+        dailyRewardSnapshot: persistedSummary && persistedSummary.dayKey > entry.dayKey ? persistedSummary : summary });
+      return rewardResult(user, amount, null);
     }),
 
     beginQuery: args => run(async tx => {

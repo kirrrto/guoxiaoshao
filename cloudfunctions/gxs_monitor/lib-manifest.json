@@ -178,13 +178,13 @@
     },
     {
       "path": "repo/atomic-ops.js",
-      "bytes": 61476,
-      "sha256": "0129fe08a4758e533e5499c73958a32b3a471fe2a9e97a66dc30be1fcaebc1a6"
+      "bytes": 61526,
+      "sha256": "964d295e580a102eccacb2851a1fac209bcac52027db183f9a353e783a132c96"
     },
     {
       "path": "repo/cloudbase-repo.js",
-      "bytes": 30075,
-      "sha256": "53ddc3a5f570a4a2b3f1ce47390f81ff811ee66f2f609712a02928cac1119a7e"
+      "bytes": 30587,
+      "sha256": "2668c26b18c0581e3df639c760ab56295aced983a30c8ea98fd0dd47a5d6b643"
     },
     {
       "path": "repo/current-availability.js",
@@ -298,8 +298,8 @@
     },
     {
       "path": "rules/quota.js",
-      "bytes": 2436,
-      "sha256": "49c35d82451c72585c4f308c2e8b4e9403bfb1eb37d201cc51a6423467d9543d"
+      "bytes": 2560,
+      "sha256": "a09bb2f44bbdeaaf790cedba0d9daa98a96c6adead546d35704312a619229156"
     },
     {
       "path": "rules/regional-query-access.js",

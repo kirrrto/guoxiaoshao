@@ -12,6 +12,7 @@
  */
 const { COLLECTIONS } = require('../collections');
 const { isDuplicateKeyError, isMissingCollectionError } = require('../errors');
+const { NON_REWARD_CREDITS } = require('../rules/quota');
 const { atomicMethods } = require('./atomic-ops');
 const { ALERT_TYPES } = require('../engine/events');
 const { dayKey: beijingDayKey, startOfDay, addDays } = require('../time');
@@ -142,9 +143,15 @@ function createCloudbaseRepo(db, { sleep = ms => new Promise(resolve => setTimeo
 
     // ---- quota ledger --------------------------------------------------
     // Atomic ledger and lifecycle methods are attached below via atomicMethods.
-    async listLedger(userKey, { dayKey, limit } = {}) {
+    async listLedger(userKey, { dayKey, limit, rewardsOnly = false } = {}) {
       const where = dayKey ? { userKey, dayKey } : { userKey };
-      return readAll(col(COLLECTIONS.ledger).where(where).orderBy('createdAt', 'desc').orderBy('_id', 'desc'), limit || 50);
+      const ledger = col(COLLECTIONS.ledger);
+      // Legacy zero-amount sign-in/task rows still prove completion. Other
+      // types only contribute positive rewards, including older custom types.
+      const query = rewardsOnly ? ledger.where(_.and([where, _.or([
+        { type: _.in(['signin_reward', 'task_reward']) }, { delta: _.gt(0), type: _.nin(NON_REWARD_CREDITS) },
+      ])])).field({ type: true, delta: true, taskId: true }) : ledger.where(where);
+      return readAll(query.orderBy('createdAt', 'desc').orderBy('_id', 'desc'), limit || 50);
     },
 
     // ---- config & catalog ---------------------------------------------

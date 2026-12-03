@@ -151,7 +151,7 @@ test('required account and configuration read failures still reject bootstrap', 
   }
 });
 
-test('legacy bootstrap scans the full day and legacy follow documents; reward commit upgrades its summary', async () => {
+test('legacy bootstrap reads only the relevant reward records and follows; reward commit upgrades its summary', async () => {
   const f = createFixture();
   ok(await f.call('user.bootstrap'));
   const user = await f.repo.getUser(userKeyOf());
@@ -161,7 +161,15 @@ test('legacy bootstrap scans the full day and legacy follow documents; reward co
   f.repo.insert(C.ledger, { _id: ledgerIds.task(user._id, '2026-09-15', 'view_history'), userKey: user._id, taskId: 'view_history', type: 'task_reward', delta: 1, dayKey: '2026-09-15', createdAt: '2026-09-15T00:00:00.000Z' });
   for (let i = 0; i < 120; i++) f.repo.insert(C.ledger, { _id: `old-debit-${i}`, userKey: user._id, type: 'query_debit', delta: -1, dayKey: '2026-09-15', createdAt: '2026-09-15T01:00:00.000Z' });
   await f.repo.saveFollow({ _id: 'legacy-follow', userKey: user._id, status: 'active' });
+  const listLedger = f.repo.listLedger.bind(f.repo);
+  const transferCounts = [];
+  f.repo.listLedger = async (...args) => {
+    const rows = await listLedger(...args);
+    transferCounts.push(rows.length);
+    return rows;
+  };
   const boot = ok(await f.call('user.bootstrap'));
+  assert.deepEqual(transferCounts, [1], '120 unrelated debits remain in storage');
   assert.equal(boot.followCount, 1);
   assert.equal(boot.quota.grantedToday, 1);
   assert.deepEqual(boot.quota.tasksDoneToday, ['view_history']);
@@ -171,6 +179,29 @@ test('legacy bootstrap scans the full day and legacy follow documents; reward co
   assert.deepEqual(signin.quota.tasksDoneToday, ['view_history']);
   f.repo.listLedger = async () => { throw new Error('the upgraded reward summary should be used'); };
   assert.equal(ok(await f.call('user.bootstrap')).quota.grantedToday, 2);
+});
+
+test('legacy summary keeps zero-value completion markers and historical positive reward types scoped to the same user and day', async () => {
+  const f = createFixture();
+  const boot = ok(await f.call('user.bootstrap'));
+  const userKey = boot.identity.userKey, day = boot.quota.dayKey;
+  const user = await f.repo.getUser(userKey);
+  delete user.quota.dailyRewardSnapshot;
+  f.repo.tables.get(C.users).set(userKey, user);
+  const entries = [
+    { type: 'signin_reward', delta: 0 }, { type: 'task_reward', taskId: 'view_history', delta: 0 },
+    { type: 'legacy_award', delta: 2 }, { type: 'query_refund', delta: 1 },
+    { type: 'notification_test_refund', delta: 1 }, { type: 'admin_grant', delta: 1 },
+    { type: 'legacy_award', delta: 3, userKey: 'another-user' }, { type: 'legacy_award', delta: 4, dayKey: '2026-09-14' },
+  ];
+  for (const [index, row] of entries.entries()) {
+    f.repo.insert(C.ledger, { _id: 'legacy-reward-case-' + index, userKey, dayKey: day, createdAt: f.state.now.toISOString(), ...row });
+  }
+  const quota = ok(await f.call('user.bootstrap')).quota;
+  assert.equal(quota.signedInToday, true);
+  assert.equal(quota.grantedToday, 2);
+  assert.deepEqual(quota.tasksDoneToday, ['view_history']);
+  assert.equal(ok(await f.call('quota.ledger')).entries.length, 7, 'the full account ledger keeps refunds and other dates');
 });
 
 test('a notification-test refund restores spent balance without consuming the daily reward allowance', async () => {
