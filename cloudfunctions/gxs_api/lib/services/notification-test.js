@@ -19,11 +19,27 @@ function assertExpectedAccount(ctx, payload) {
     throw new ApiError('notification_test_account_changed', '微信账号已变化，请刷新账户后继续原测试');
   }
 }
+const SENDER_CACHE = new WeakMap();
+const SENDER_CACHE_MAX = 8;
 function senderFor(ctx) {
   if (ctx.notificationTestSender) return ctx.notificationTestSender;
   const env = ctx.notificationEnv || process.env;
-  return createWechatSender({ appid: env.GXS_CONSUMER_APPID, appSecret: env.GXS_CONSUMER_APPSECRET,
-    expectedAppid: ctx.config.notifications.consumerAppId, fetchImpl: ctx.fetchImpl, clock: ctx.clock });
+  const appid = env.GXS_CONSUMER_APPID;
+  const appSecret = env.GXS_CONSUMER_APPSECRET;
+  const expectedAppid = ctx.config.notifications.consumerAppId;
+  const fetchKey = ctx.fetchImpl || globalThis.fetch;
+  if (ctx.paymentCacheAllowed === true && (typeof fetchKey === 'function' || (fetchKey && typeof fetchKey === 'object'))) {
+    let byCred = SENDER_CACHE.get(fetchKey);
+    if (!byCred) { byCred = new Map(); SENDER_CACHE.set(fetchKey, byCred); }
+    const key = `${appid || ''}\0${appSecret || ''}\0${expectedAppid || ''}`;
+    const cached = byCred.get(key);
+    if (cached) return cached;
+    if (byCred.size >= SENDER_CACHE_MAX) byCred.delete(byCred.keys().next().value);
+    const created = createWechatSender({ appid, appSecret, expectedAppid, fetchImpl: ctx.fetchImpl, clock: ctx.clock });
+    byCred.set(key, created);
+    return created;
+  }
+  return createWechatSender({ appid, appSecret, expectedAppid, fetchImpl: ctx.fetchImpl, clock: ctx.clock });
 }
 function readiness(ctx, sender) {
   const templateId = ctx.config.notifications.templateIds.restock;

@@ -123,8 +123,13 @@ async function quotaSnapshot(ctx, user) {
   const today = dayKey(ctx.now);
   const stored = user.quota && user.quota.dailyRewardSnapshot;
   // This summary is updated with the reward ledger in the same transaction.
-  // Older documents and a new business day read all reward rows for that day.
+  // Once a v1 snapshot exists from an earlier Beijing day and no reward has been
+  // recorded for today, today's rewards are guaranteed empty without querying ledger.
   let summary = stored && stored.version === 1 && stored.dayKey === today ? stored : null;
+  if (!summary && stored && stored.version === 1 && stored.dayKey < today
+    && (!user.quota || !user.quota.rewardDay || user.quota.rewardDay < today)) {
+    summary = { grantedToday: 0, signedInToday: false, tasksDoneToday: [] };
+  }
   if (!summary) {
     const entries = await ctx.repo.listLedger(user._id, { dayKey: today, limit: Infinity, rewardsOnly: true });
     summary = {

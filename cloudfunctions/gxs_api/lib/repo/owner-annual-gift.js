@@ -36,10 +36,9 @@ async function grantOwnerAnnualPassIn(tx, { userKey, nowIso }, hydrateMemberPlan
   }
   const membership = grant(user.membership || {}, { orderId: id, source: GIFT_SOURCE,
     planId: ANNUAL_PLAN, milliseconds: ANNUAL_MS, nowIso });
-  // Consume the 365 gifted days first. Existing monthly or gifted time resumes
-  // afterwards and never expands the annual tier or loses refund attribution.
-  const segments = membership.entitlements.segments;
-  segments.unshift(segments.pop());
+  // grant() already places the higher-tier annual segment ahead of any lower-tier
+  // monthly or legacy time so the 365 gifted days consume first without losing
+  // refund attribution on existing segments.
   membership.entitlements.planMetadataVersion = 1;
   user.membership = { ...membership, lastOrderId: GIFT_ID };
   await tx.put(C.users, user);

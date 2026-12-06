@@ -1,4 +1,5 @@
 <wxs module="i18n" src="../../i18n/render.wxs" />
+<page-meta page-style="color-scheme:{{_themeMode || 'light'}};" />
 <view class="page deadline-page">
   <view class="page-heading"><view class="page-title">{{i18n.t(ui,'到期提醒')}}</view><text class="deadline-service-state">{{i18n.t(ui,(loading ? '读取中' : !serviceAvailable ? '暂不可用' : capability.enabled ? '免费试用' : '仅保存事项'))}}</text></view>
   <view wx:if="{{error}}" class="banner banner-warn" aria-role="alert">{{i18n.t(ui,(error))}}</view>

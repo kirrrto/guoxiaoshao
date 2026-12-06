@@ -21,6 +21,7 @@ const { targetKeyOf } = require('./events');
 const { AUTO_SHARE, DAY_MS } = require('./capacity-budget');
 const { observationHealth } = require('./observation-health');
 const { currentAvailabilityEvent } = require('./current-availability');
+const { runRetentionIfDue } = require('./retention');
 const { isCtoPartNumber, canMonitorProduct } = require('../rules/product-target');
 
 const NOTIFICATION_RECONCILE_INTERVAL_MS = 30000;
@@ -41,6 +42,7 @@ function createCollector({ repo, fetchImpl, clock = () => new Date(), log = cons
   let lastSenderProbeAt = -Infinity;
   let lastNotificationReconcileAt = -Infinity;
   let lastAvailabilityPlanAt = -Infinity;
+  let lastRetentionCheckAt = -Infinity;
   let lastObservationHealthState = null;
   let lastObservationHealthLogAt = -Infinity;
   const hurriedWaitingEvents = new Map();
@@ -62,7 +64,7 @@ function createCollector({ repo, fetchImpl, clock = () => new Date(), log = cons
     log,
     alignIntervalMs: mode === 'scheduled' ? 60000 : 0,
     fetchPickup: async ({ storeNumber, partNumbers, timeoutMs, requireFresh }) => {
-      if (stopping || !lease.isHeld()) return { record: { httpStatus: null, error: { message: 'lease_lost' } }, observations: [] };
+      if (stopping || !lease.isHeld()) return { record: { httpStatus: null, budgetDenied: true, retryAt: clock().getTime() + 1000, error: { message: 'lease_lost' }, elapsedMs: 0 }, observations: [] };
       return guardedPickup({ repo, config, clock, fetchImpl, storeNumber, partNumbers, timeoutMs, requireFresh, source: 'auto', remainingMs: remainingWorkMs, watchDemand,
         onBudget: value => { budget = value; }, beforeRequest: async () => !stopping && shouldContinue() && await lease.renew() && lease.isHeld() && shouldContinue() });
     },
@@ -72,7 +74,7 @@ function createCollector({ repo, fetchImpl, clock = () => new Date(), log = cons
   const marketMonitor = createMarketMonitor({ clock, mode, log, shouldContinue: () => !stopping && shouldContinue() && lease.isHeld(),
     onBatch: handleBatch,
     fetchPickup: target => guardedPickup({ repo, config, clock, fetchImpl, ...target, source: 'auto', remainingMs: remainingWorkMs, watchDemand,
-      beforeRequest: async () => !stopping && shouldContinue() && await lease.renew() && shouldContinue() }),
+      beforeRequest: async () => !stopping && shouldContinue() && await lease.renew() && lease.isHeld() && shouldContinue() }),
   });
 
   // The queue is a hint. The budget transaction must find one currently
@@ -167,7 +169,11 @@ function createCollector({ repo, fetchImpl, clock = () => new Date(), log = cons
     const events = recorded.flatMap(r => r.events).length;
     stats.events += events;
     if (!regional && applied.some(result => result.latest && result.latest.status === 'available')) lastAvailabilityPlanAt = -Infinity;
-    await flushOrKickNotifications();
+    try {
+      await flushOrKickNotifications();
+    } catch (error) {
+      log.error('[collector] notification pass failed after batch persistence', error && error.message);
+    }
     // Any status change puts this store on the fast cadence (see scheduler burst mode).
     return { changed: events > 0, persisted: observations.length > 0 && applied.length === observations.length };
   }
@@ -186,8 +192,16 @@ function createCollector({ repo, fetchImpl, clock = () => new Date(), log = cons
     const previousWasUnconfirmed = since => event.previousStatusConfirmed === false
       || (event.previousStatusConfirmed == null && since && event.previousKnownAt === since);
     if (event.type === 'became_unavailable' && !immediateMainlandRestock && previousWasUnconfirmed(event.availableSince)) return 'noise';
-    if (['restock_confirmed', 'recovered_available'].includes(event.type) && event.nonAvailableSince && previousWasUnconfirmed(event.nonAvailableSince)
-      && await repo.getEvent(`${targetKeyOf(event.storeNumber, event.partNumber, event.market)}|became_unavailable|${event.nonAvailableSince}`)) return 'noise';
+    if (['restock_confirmed', 'recovered_available'].includes(event.type) && event.nonAvailableSince && previousWasUnconfirmed(event.nonAvailableSince)) {
+      const endedEpisode = await repo.getEvent(`${targetKeyOf(event.storeNumber, event.partNumber, event.market)}|became_unavailable|${event.nonAvailableSince}`);
+      const priorAvailableAlerted = Boolean(endedEpisode && (
+        immediateMainlandRestock
+        || endedEpisode.previousStatusConfirmed === true
+        || (endedEpisode.previousStatusConfirmed == null && endedEpisode.previousKnownAt && endedEpisode.availableSince
+          && Date.parse(endedEpisode.previousKnownAt) > Date.parse(endedEpisode.availableSince))
+      ));
+      if (priorAvailableAlerted) return 'noise';
+    }
     if (!latest || latest.statusSince !== event.detectedAt || latest.status !== event.status) return latest ? 'noise' : 'waiting';
     // Two valid samples must be consecutive. An unknown result interrupts the
     // streak; merely recovering the same last-known status is not confirmation.
@@ -573,6 +587,10 @@ function createCollector({ repo, fetchImpl, clock = () => new Date(), log = cons
     await flushOrKickNotifications();
     const started = shouldContinue() ? scheduler.tick() : [];
     if (mode !== 'scheduled' && shouldContinue()) started.push(...marketMonitor.tick());
+    if (mode === 'resident' && lease.isHeld() && typeof repo.getRetentionStatus === 'function' && nowMs - lastRetentionCheckAt >= 60000) {
+      lastRetentionCheckAt = nowMs;
+      await runRetentionIfDue({ repo, now: clock(), log, remainingMs: remainingWorkMs });
+    }
     await publishStatus(undefined, { force: false });
     return { held: true, started };
   }

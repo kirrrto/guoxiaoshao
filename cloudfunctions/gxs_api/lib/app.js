@@ -102,12 +102,14 @@ function createHandler({ repo, fetchImpl, clock = defaultClock, log = console, a
     const nowIso = now.toISOString();
     const requestId = requestIdOf();
     const action = event && typeof event.action === 'string' ? event.action : null;
-    const payload = event && event.payload && typeof event.payload === 'object' ? event.payload : {};
+    const rawPayload = event && event.payload;
+    const payload = rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload) ? rawPayload : {};
     const envelope = (body) => ({ ...body, serverTime: nowIso, requestId });
 
     try {
       const entry = action && Object.prototype.hasOwnProperty.call(ACTIONS, action) && ACTIONS[action];
       if (!entry) throw new ApiError('unknown_action', `未知操作：${String(action)}`);
+      if (Array.isArray(rawPayload)) throw new ApiError('invalid_payload', '请求参数格式无效');
       const trace = event.clientTraceId;
       if (typeof trace === 'string' && trace.length === 16 && !/[^0-9a-f]/.test(trace)) {
         // Log on receipt, even if later work times out before a response reaches
@@ -132,7 +134,9 @@ function createHandler({ repo, fetchImpl, clock = defaultClock, log = console, a
       if (error instanceof ApiError) {
         return envelope({ ok: false, error: { code: error.code, message: error.message, details: error.details } });
       }
-      log.error(`[gxs_api] ${action} failed`, error && error.stack ? error.stack : error);
+      const rawErrorText = String(error && error.stack ? error.stack : error);
+      const safeErrorText = rawErrorText.replace(/wx[a-zA-Z0-9]{16}:[A-Za-z0-9_-]{6,64}/g, 'wx***:<redacted>');
+      log.error(`[gxs_api] ${action} failed`, safeErrorText);
       const databaseMessage = String(error && (error.errMsg || error.message) || '');
       if (action && action.startsWith('deadline.') && /gxs_deadlines/.test(databaseMessage)
         && /-502005|DATABASE_COLLECTION_NOT_EXIST|collection.*not exist/i.test(databaseMessage)) {

@@ -8,6 +8,15 @@
 // Keep technical details and complete acceptance records in release documents.
 const RELEASE_NOTES = [
   {
+    version: '4.0.6',
+    title: '深色显示与英文体验完善',
+    dateText: '版本记录 · 2026-12-07',
+    highlights: [
+      '完善新款 iPad、MacBook 与 HomePod 的英文名称显示，并优化多页深色模式观感。',
+      '提升会员开通、站点关注授权与到期提醒投递的稳定性。',
+    ],
+  },
+  {
     version: '4.0.5',
     title: '其他站点加载优化',
     dateText: '版本记录 · 2026-12-03',

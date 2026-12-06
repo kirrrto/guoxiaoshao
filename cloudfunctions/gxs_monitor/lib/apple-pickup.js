@@ -199,7 +199,7 @@ async function fetchPickup({ storeNumber, partNumbers, products = [], market = n
     record.error = { name: error.name, message: error.message, code: (error.cause && error.cause.code) || error.code || null };
   }
   const finished = now();
-  record.elapsedMs = finished.getTime() - started.getTime();
+  record.elapsedMs = Math.max(0, finished.getTime() - started.getTime());
   record.finishedAt = finished.toISOString();
   let observedAt = record.finishedAt;
   if (!record.error && sample !== undefined) {

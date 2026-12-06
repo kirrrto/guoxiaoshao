@@ -30,7 +30,16 @@ async function alternatives(ctx, payload) {
     return now;
   };
   checkWindow();
-  const [base, products, stores] = await Promise.all([ctx.repo.getProduct(query.partNumber), Promise.all(parts.map(part => ctx.repo.getProduct(part))), ctx.repo.listStores()]);
+  const uniqueParts = [...new Set([query.partNumber, ...parts])];
+  const [productList, stores] = await Promise.all([
+    typeof ctx.repo.getProducts === 'function'
+      ? ctx.repo.getProducts(uniqueParts)
+      : Promise.all(uniqueParts.map(part => ctx.repo.getProduct(part))),
+    ctx.repo.listStores(),
+  ]);
+  const productByPart = new Map((productList || []).filter(Boolean).map(item => [item.partNumber, item]));
+  const base = productByPart.get(query.partNumber) || null;
+  const products = parts.map(part => productByPart.get(part) || null);
   const now = checkWindow();
   const canRead = (product, time = now) => canQueryProduct(product) && !isRetiredPartNumber(product.partNumber) && !product.comingSoon
     && (hasMemberAccess(user, new Date(time), ctx.config) || !isLiveRestricted(product, ctx.config.newProductWindows, new Date(time)).restricted);

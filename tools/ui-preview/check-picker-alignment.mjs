@@ -23,7 +23,7 @@ function verifySources() {
   }
 }
 verifySources();
-const executablePath = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe'].find(file => fs.existsSync(file));
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe'].find(file => fs.existsSync(file));
 const browser = await playwright.chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
 const records = [], screenshotDir = path.join(directories[0], 'alignment-screenshots');
 fs.mkdirSync(screenshotDir, { recursive: true });

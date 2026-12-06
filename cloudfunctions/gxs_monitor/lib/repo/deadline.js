@@ -119,10 +119,15 @@ function deadlineMethods(run) {
       if (reason) { await tx.put(C.deadlines, blocked(record, reason, nowIso)); return { ready: false, reason }; }
       return { ready: true, record, user, config };
     }),
-    finishDeadline: ({ id, ownerId, revision, outcome, nowIso }) => run(async tx => {
+    finishDeadline: ({ id, ownerId, revision, outcome, nowIso, retryAt = null, attempts = null }) => run(async tx => {
       const record = await tx.get(C.deadlines, id);
       if (!record || record.scheduleState !== 'sending' || record.ownerId !== ownerId || record.revision !== revision) return false;
-      await tx.put(C.deadlines, { ...record, scheduleState: 'idle', ownerId: null, leaseUntil: null,
+      const reschedule = Boolean(retryAt && outcome && outcome.status === 'scheduled');
+      await tx.put(C.deadlines, { ...record,
+        scheduleState: reschedule ? 'pending' : 'idle',
+        nextAttemptAt: reschedule ? retryAt : null,
+        ownerId: null, leaseUntil: null,
+        ...(Number.isInteger(attempts) ? { attempts } : {}),
         delivery: { ...record.delivery, ...outcome, acceptedAt: outcome.status === 'accepted' ? nowIso : null } });
       return true;
     }),

@@ -72,7 +72,7 @@ function domainNotConfiguredError(error) {
 
 function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
   const storageKey = STORAGE_KEY_PREFIX + origin;
-  let session = loadStoredSession(), loggingIn;
+  let session = loadStoredSession(), loggingIn, pinnedCheckout = null;
   let generation = 0, loginRetryAt = 0;
   const loginOrigin = origin === 'http://127.0.0.1:19458' ? 'http://127.0.0.1:19457' : origin;
 
@@ -107,6 +107,7 @@ function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
   function clearSession() {
     generation++;
     loggingIn = null;
+    pinnedCheckout = null;
     session = null;
     clearStoredSession();
   }
@@ -162,8 +163,19 @@ function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
     return { token: body.accessToken, expiresAt: started + body.expiresIn * 1000 };
   }
 
-  async function ensureSession({ minTtlMs = 5000 } = {}) {
-    if (validSession(session, minTtlMs)) return session;
+  async function ensureSession({ minTtlMs = 5000, pinForMs = 0 } = {}) {
+    const maybePin = target => {
+      if (pinForMs > 0 && target) pinnedCheckout = { session: target, until: now() + pinForMs };
+      return target;
+    };
+    if (pinForMs <= 0 && minTtlMs <= 5000 && pinnedCheckout && now() < pinnedCheckout.until && validSession(pinnedCheckout.session, 5000)) {
+      return pinnedCheckout.session;
+    }
+    if (validSession(session, minTtlMs)) return maybePin(session);
+    if (loggingIn) {
+      const inflight = await loggingIn;
+      if (validSession(inflight, minTtlMs)) return maybePin(inflight);
+    }
     if (now() < loginRetryAt) throw loginLimited();
     if (!loggingIn) {
       const expected = generation;
@@ -177,16 +189,18 @@ function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
       const done = () => { if (loggingIn === pending) loggingIn = null; };
       pending.then(done, done);
     }
-    return loggingIn;
+    return maybePin(await loggingIn);
   }
 
   async function callPreviewAction(data, timeoutMs, retryRead) {
+    const isCreateOrder = Boolean(data && data.action === 'member.createOrder');
     try {
       const expected = generation;
       const deadline = now() + timeoutMs;
       const isPublic = Boolean(data && PUBLIC_ACTIONS.has(data.action) && options.authenticatePublicActions !== true);
       for (let attempt = 0; attempt < 2; attempt++) {
-        const used = isPublic && attempt === 0 ? null : await ensureSession();
+        const usePinned = isCreateOrder && attempt === 0 && pinnedCheckout && now() < pinnedCheckout.until && validSession(pinnedCheckout.session, 1000);
+        const used = isPublic && attempt === 0 ? null : (usePinned ? pinnedCheckout.session : await ensureSession());
         assertCurrent(expected);
         const remaining = deadline - now();
         if (remaining < 1) throw timeoutError();
@@ -194,7 +208,7 @@ function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
         assertCurrent(expected);
         if (res.statusCode === 401) {
           if (used && session === used) { session = null; clearStoredSession(); }
-          if (retryRead && attempt === 0 && now() < deadline) continue;
+          if (retryRead && attempt === 0 && now() < deadline && !(pinnedCheckout && now() < pinnedCheckout.until)) continue;
           return { result: { ok: false, error: { code: 'unauthorized', message: '微信登录已过期，请重试' } } };
         }
         const { statusCode, data: body } = res;
@@ -210,6 +224,8 @@ function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
     } catch (error) {
       if (isDomainNotConfiguredError(error)) throw domainNotConfiguredError(error);
       throw error;
+    } finally {
+      if (isCreateOrder) pinnedCheckout = null;
     }
   }
 

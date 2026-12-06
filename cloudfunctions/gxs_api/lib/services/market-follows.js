@@ -101,7 +101,7 @@ async function marketWatchStatus(ctx, payload) {
   const all = await ctx.repo.listFollows(user._id);
   const saved = await ctx.repo.mutateFollow({ userKey: user._id, followId: id, status: payload.status, market: existing.market, nowIso: ctx.nowIso, knownFollows: all,
     expectedUpdatedAt: payload.expectedUpdatedAt });
-  return { follow: present(user, saved, all, ctx) };
+  return { follow: present(user, saved, [...all.filter(row => row._id !== id), saved], ctx) };
 }
 
 module.exports = { marketFollows, marketWatch, marketWatchStatus, marketEditWatch };

@@ -1,7 +1,7 @@
 const languageUI = require('../../utils/language');
 const { call } = require('../../utils/api');
 const { invalidateFollows, trackFollowCountWrite } = require('../../utils/store');
-const { requestReminderAuthorization, templateConsent, openSubscribeSettings } = require('../../utils/reminder-credits');
+const { requestReminderAuthorization, templateConsent, openSubscribeSettings, consentLockState, showConsentSettingsGuide, refreshConsentSettingAsync } = require('../../utils/reminder-credits');
 const { switchToTab } = require('../../utils/tab-bar');
 const { isNavigating } = require('../../utils/navigation');
 const { confirmTap } = require('../../utils/haptic');
@@ -223,13 +223,12 @@ const methods = {
         plan_limit: 'limit', market_monitoring_disabled: 'stopped', market_disabled: 'disabled', watch_changed: 'changed', unknown_follow: 'changed', last_watch_store: 'lastStore' }[error.code];
       if (!this.pageRetired && this.isAccount(owner) && this.scope === scope) this.watchMessage = key || 'unavailable';
     } finally {
-      if (this.watchToken === token && this.isAccount(owner) && !this.pageRetired) {
-        // Even a lost write reply may have committed. Do not join a list read started before that write.
-        if (!changesSlots) invalidateFollows();
-        await this.loadWatches();
-        if (this.watchToken === token) {
-          this.watchToken = null;
-          if (this.scope === scope && this.watchMessage === 'unavailable') {
+      try {
+        if (this.watchToken === token && this.isAccount(owner) && !this.pageRetired) {
+          // Even a lost write reply may have committed. Do not join a list read started before that write.
+          if (!changesSlots) invalidateFollows();
+          await this.loadWatches();
+          if (this.watchToken === token && this.scope === scope && this.watchMessage === 'unavailable') {
             const rows = this.watchList?.follows || [];
             if (action === 'market.watch' && rows.some(row => row.market === payload.market && row.partNumber === payload.partNumber
               && payload.storeNumbers.every(store => row.storeNumbers.includes(store)))) this.watchMessage = 'saved';
@@ -237,27 +236,42 @@ const methods = {
             if (action === 'market.editWatch' && row && (payload.language ? row.language === payload.language : !row.storeNumbers.includes(payload.removeStore))) this.watchMessage = 'edited';
           }
         }
-        this.paint();
+      } finally {
+        if (this.watchToken === token) this.watchToken = null;
+        if (!this.pageRetired) this.paint();
       }
     }
   },
   async onAuthorize() {
     const id = this.data.alertTemplate, owner = this.owner, scope = this.scope;
     if (!this.visible || !this.accountReady || !id || !this.isAccount(owner) || this.watchToken) return;
+    const locked = consentLockState([id]);
+    if (locked) {
+      showConsentSettingsGuide(locked, () => this.refresh(true));
+      return;
+    }
     const token = {};
+    // Invoke native subscribe synchronously inside the tap gesture before setData/paint.
+    const pendingAuth = requestReminderAuthorization([id]);
     this.watchToken = token; this.watchMessage = ''; this.watchFeedbackId = null;
     this.paint();
     try {
-      const result = await requestReminderAuthorization([id]);
+      const result = await pendingAuth;
+      const granted = (result && result.accepted || []).includes(id);
+      if (!granted) await refreshConsentSettingAsync();
       if (this.isAccount(owner) && !this.pageRetired && this.scope === scope) {
-        const granted = (result && result.accepted || []).includes(id);
         this.watchMessage = granted ? '' : 'declined';
         if (granted) confirmTap();
       }
       const boot = getApp().globalData.bootstrap;
       if (boot?.identity?.userKey === owner && this.isAccount(owner) && !this.pageRetired) this.boot = boot;
-    } catch (_) { if (this.isAccount(owner) && this.scope === scope && !this.pageRetired) this.watchMessage = 'grantError'; }
-    finally { if (this.watchToken === token) this.watchToken = null; this.paint(); }
+    } catch (error) {
+      if (error && (error.errCode === 20004 || /20004|main switch/i.test(String(error.errMsg || error.message || '')))) {
+        await refreshConsentSettingAsync();
+      }
+      if (this.isAccount(owner) && this.scope === scope && !this.pageRetired) this.watchMessage = 'grantError';
+    }
+    finally { if (this.watchToken === token) this.watchToken = null; if (!this.pageRetired) this.paint(); }
   },
   onOpenSettings() { if (this.visible && this.data.allowSettings) openSubscribeSettings(() => this.refresh(true)); },
 };

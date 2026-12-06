@@ -79,6 +79,14 @@ function attach(instance, scope, route) {
       }
       if ('uiLanguage' in instance.data && instance.data.uiLanguage !== lang) patch.uiLanguage = lang;
       if ('uiLanguagePreference' in instance.data && instance.data.uiLanguagePreference !== preference) patch.uiLanguagePreference = preference;
+      if (route) {
+        let themeMode = 'light';
+        try {
+          const app = typeof getApp === 'function' ? getApp() : null;
+          if (app && app.globalData && app.globalData.themeMode === 'dark') themeMode = 'dark';
+        } catch (_) {}
+        if ((instance.data._themeMode || 'light') !== themeMode) patch._themeMode = themeMode;
+      }
       instance._interfaceLanguage = lang;
       if (Object.keys(patch).length) instance.setData(patch);
       if (changed && typeof instance.onInterfaceLanguage === 'function') instance.onInterfaceLanguage(lang);

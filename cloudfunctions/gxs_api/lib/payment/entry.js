@@ -12,16 +12,17 @@ const LEASE_ID = 'payment_reconcile_lease';
 const MAX_RUN_MS = 25000;
 const CALL_BUDGET_MS = 12000;
 const LEASE_MS = 60000;
-const QUERY_ALIASES = { signature: 'signature', timestamp: 'timestamp', nonce: 'nonce', echostr: 'echostr', msg_signature: 'msg_signature', encrypt_type: 'encrypt_type' };
+const QUERY_ALIASES = Object.assign(Object.create(null), { signature: 'signature', timestamp: 'timestamp', nonce: 'nonce', echostr: 'echostr', msg_signature: 'msg_signature', encrypt_type: 'encrypt_type' });
 const defaultClock = () => new Date();
 const own = (value, key) => value && Object.prototype.hasOwnProperty.call(value, key);
 const hasHttpEnvelope = event => Boolean(event && (own(event, 'httpMethod') || own(event, 'requestContext') || own(event, 'rawPath')));
 const response = (statusCode, body) => ({ statusCode, body, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }, isBase64Encoded: false });
 const callbackPathOf = event => String(event.path || event.rawPath || '').split('?')[0];
 function parseHttpQuery(raw) {
-  if (raw == null || raw === '') return {};
+  if (raw == null || raw === '') return Object.create(null);
   if (typeof raw === 'string') {
-    const query = {};
+    if (raw.length > 4096) return Object.create(null);
+    const query = Object.create(null);
     for (const part of raw.replace(/^\?/, '').split('&')) {
       if (!part) continue;
       const at = part.indexOf('=');
@@ -31,8 +32,8 @@ function parseHttpQuery(raw) {
     }
     return query;
   }
-  if (typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const query = {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) return Object.create(null);
+  const query = Object.create(null);
   for (const [key, value] of Object.entries(raw)) {
     const item = Array.isArray(value) ? value[0] : value;
     if (item == null) continue;
@@ -41,9 +42,10 @@ function parseHttpQuery(raw) {
   return query;
 }
 function normalizeCallbackQuery(query) {
-  const normalized = { ...query };
+  const normalized = Object.assign(Object.create(null), query);
   for (const [key, value] of Object.entries(query)) {
-    const alias = QUERY_ALIASES[String(key).toLowerCase()];
+    const lower = String(key).toLowerCase();
+    const alias = Object.hasOwn(QUERY_ALIASES, lower) ? QUERY_ALIASES[lower] : null;
     if (alias && normalized[alias] == null) normalized[alias] = value;
   }
   return normalized;
@@ -53,7 +55,7 @@ function callbackQuery(event) {
     const parsed = parseHttpQuery(event[name]);
     if (Object.keys(parsed).length) return { query: normalizeCallbackQuery(parsed), source: name };
   }
-  return { query: {}, source: 'absent' };
+  return { query: Object.create(null), source: 'absent' };
 }
 function httpVerificationDiagnostics(event, queryMeta, error) {
   const keys = Object.keys(queryMeta.query).map(key => String(key).toLowerCase());
@@ -63,7 +65,7 @@ function httpVerificationDiagnostics(event, queryMeta, error) {
     method: typeof event.httpMethod === 'string' && ['GET', 'POST'].includes(event.httpMethod.toUpperCase()) ? event.httpMethod.toUpperCase() : 'other',
     querySource: queryMeta.source,
     queryFields: ['signature', 'timestamp', 'nonce', 'echostr', 'msg_signature', 'encrypt_type'].filter(key => keys.includes(key)),
-    extraQueryKeyCount: keys.filter(key => !QUERY_ALIASES[key]).length,
+    extraQueryKeyCount: keys.filter(key => !Object.hasOwn(QUERY_ALIASES, key)).length,
   };
 }
 const RUNTIME_KEYS = ['TRIGGER_SRC', 'TENCENTCLOUD_RUNENV', 'TCB_SOURCE', 'WX_OPENID', 'WX_FROM_OPENID', 'WX_FROM_APPID', 'FROM_OPENID', 'FROM_APPID'];

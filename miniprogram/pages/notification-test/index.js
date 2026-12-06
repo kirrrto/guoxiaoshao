@@ -59,7 +59,10 @@ Page(require('../../utils/language').page('notification-test', {
     return this.loadStatus();
   },
   onHide() { this.visible = false; },
-  onUnload() { this.retired = true; this.visible = false; this.accountEpoch += 1; },
+  onUnload() {
+    if (this.nativeSubscribeTimer) { clearTimeout(this.nativeSubscribeTimer); this.nativeSubscribeTimer = null; }
+    this.retired = true; this.visible = false; this.accountEpoch += 1;
+  },
   bootstrapOwner() { const boot = getApp().globalData.bootstrap; return boot && boot.identity && boot.identity.userKey || null; },
   accountContext() { return { owner: this.userKey, epoch: this.accountEpoch }; },
   contextCurrent(context) {
@@ -251,8 +254,15 @@ Page(require('../../utils/language').page('notification-test', {
     // Callbacks + optional thenable: Android drops a Promise-only gesture.
     const native = new Promise((resolve, reject) => {
       let settled = false;
-      const settle = (fn, value) => { if (settled) return; settled = true; clearTimeout(timer); fn(value); };
+      const settle = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (this.nativeSubscribeTimer === timer) this.nativeSubscribeTimer = null;
+        fn(value);
+      };
       const timer = setTimeout(() => settle(reject, Error('微信授权窗口未响应，请稍后再试')), 30000);
+      this.nativeSubscribeTimer = timer;
       try {
         const maybePromise = wx.requestSubscribeMessage({
           tmplIds: [this.templateId],

@@ -65,6 +65,7 @@
   background: var(--surface);
   box-shadow: none;
   --control: var(--surface-top);
+  --elevated: var(--surface);
 }
 .config-sheet-root--docked .config-sheet-footer { background: var(--surface); }
 @media (prefers-reduced-motion: reduce) {

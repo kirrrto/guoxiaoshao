@@ -65,6 +65,16 @@ function isSdkTimeout(detail, text) {
   return frames.length > 0 && frames.every(line => BASE_LIB_FRAME.test(line));
 }
 
+function detectTheme() {
+  try {
+    if (typeof wx !== 'undefined' && typeof wx.getAppBaseInfo === 'function' && wx.getAppBaseInfo()?.theme === 'dark') return 'dark';
+  } catch (_) {}
+  try {
+    if (typeof wx !== 'undefined' && typeof wx.getSystemInfoSync === 'function' && wx.getSystemInfoSync()?.theme === 'dark') return 'dark';
+  } catch (_) {}
+  return 'light';
+}
+
 App({
   globalData: {
     cloud: null,
@@ -78,10 +88,12 @@ App({
     handledAlerts: [],
     singlePage: false,
     lastQuery: null,
+    themeMode: 'light',
   },
 
   onLaunch(options) {
     this.runtimeVisibility = 'launching';
+    this.globalData.themeMode = detectTheme();
     // Opened from a Moments share (scene 1154): a preview without cloud access.
     this.globalData.singlePage = Boolean(options && options.scene === 1154);
     this.captureAlert(options);
@@ -98,6 +110,7 @@ App({
   // Users can change "总是保持以上选择" in WeChat settings while the app is hidden.
   onShow(options) {
     languageUI.refreshDeviceLanguage();
+    this.globalData.themeMode = detectTheme();
     this.runtimeVisibility = 'foreground';
     // A warm entry from the Moments preview must regain normal cloud access.
     // Do not infer a transition from missing options (ordinary native returns).

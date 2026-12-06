@@ -33,6 +33,7 @@ async function create(ctx, payload) {
   const user = await ensureUser(ctx);
   // An acknowledged-lost create must be replayable after its scheduled time.
   const existing = await ctx.repo.getDeadline(id);
+  if (existing && existing.status === 'removed') throw new ApiError('deadline_not_found', '这条到期提醒不存在');
   const input = deadline.validateInput(payload, existing ? new Date(existing.createdAt) : ctx.now);
   return response(ctx, await ctx.repo.createDeadline({ userKey: user._id, id, input, nowIso: ctx.nowIso }));
 }

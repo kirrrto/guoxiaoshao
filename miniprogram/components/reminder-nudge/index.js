@@ -67,6 +67,9 @@ Component(require('../../utils/language').component('reminder-nudge', {
     dismiss() {
       if (this.data.open) this.setData({ open: false });
     },
+    onDismissTap() {
+      if (!this.data.submitting) this.dismiss();
+    },
     // Not async: Android drops the tap gesture before wx.requestSubscribeMessage
     // if the handler becomes a Promise first.
     authorize() {

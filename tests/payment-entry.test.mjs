@@ -464,9 +464,12 @@ test('CloudBase reconcile selection sends a bounded sorted query without a full-
       async get() { operations.push(['get']); return { data: [] }; },
     }; return query; } };
   await createCloudbaseRepo(db).listReconcileOrders({ limit: 10000, nowIso: '2026-09-20T00:00:00.000Z' });
-  assert.deepEqual(operations.filter(row => row[0] === 'orderBy'), [['orderBy', 'lastReconciledAt', 'asc'], ['orderBy', '_id', 'asc']]);
-  assert.deepEqual(operations.filter(row => row[0] === 'limit'), [['limit', 25]]);
-  assert.equal(operations.filter(row => row[0] === 'get').length, 1);
+  assert.deepEqual(operations.filter(row => row[0] === 'orderBy'), [
+    ['orderBy', 'lastReconciledAt', 'asc'], ['orderBy', '_id', 'asc'],
+    ['orderBy', 'lastReconciledAt', 'asc'], ['orderBy', '_id', 'asc'],
+  ]);
+  assert.deepEqual(operations.filter(row => row[0] === 'limit'), [['limit', 25], ['limit', 25]]);
+  assert.equal(operations.filter(row => row[0] === 'get').length, 2);
   assert.match(JSON.stringify(operations[0]), /wechat_virtual_payment/); assert.match(JSON.stringify(operations[0]), /partially_refunded/);
 });
 

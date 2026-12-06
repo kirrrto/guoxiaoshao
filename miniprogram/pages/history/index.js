@@ -186,7 +186,10 @@ Page(require('../../utils/language').page('history', {
       try {
         const boot = await account;
         if (this.pageRetired) return;
-        this.applyBoot(boot); this.applyCatalog(await getCatalog()); this.loadBrowse();
+        this.applyBoot(boot);
+        const latestCatalog = getApp().globalData.catalog || this.catalog;
+        if (latestCatalog && latestCatalog !== this.catalog) this.applyCatalog(latestCatalog);
+        this.loadBrowse();
       }
       catch (error) { if (!this.pageRetired) this.setData({ accountReady: false, accountError: '账户连接暂未完成，可以先选择历史查询条件。' }); }
     } catch (error) {

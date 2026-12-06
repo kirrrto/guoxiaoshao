@@ -1,4 +1,8 @@
 module.exports = {
+  '深色显示与英文体验完善': 'Dark mode and English polish',
+  '版本记录 · 2026-12-07': 'Version record · 2026-12-07',
+  '完善新款 iPad、MacBook 与 HomePod 的英文名称显示，并优化多页深色模式观感。': 'Completed English titles for new iPad, MacBook and HomePod models and refined dark mode across secondary pages.',
+  '提升会员开通、站点关注授权与到期提醒投递的稳定性。': 'Improved reliability for membership checkout, regional watch permissions and deadline reminder delivery.',
   '其他站点加载优化': 'Regional store updates',
   '再次打开其他站点，商品和门店未变时会节省流量。': 'Reopening Other Stores uses less data when the products and stores are unchanged.',
   '查询和提醒的可用状态仍会随页面刷新。': 'Refreshing the page keeps query and alert availability up to date.',
@@ -86,4 +90,10 @@ module.exports = {
   '操作未完成': 'Action incomplete', '网络已断开': 'You are offline',
   '门店': 'Store', '状态': 'Status', '日期': 'Date', '颜色': 'Finish', '容量': 'Storage', '数量': 'Quantity',
   '使用帮助': 'Help', '简体中文': '简体中文', '跟随系统': 'Use device language', '选择地区': 'Choose a region',
+  '当前小程序尚未完成服务器合法域名配置（flowermean.com）': 'Server domain configuration (flowermean.com) is not complete for this mini-program.',
+  '微信登录没有返回有效凭证': 'WeChat login did not return a valid credential.',
+  '微信登录状态确认未完成，请稍后重试': 'Could not verify your WeChat login status. Try again later.',
+  '登录会话校验未完成，请重试': 'Could not verify your login session. Try again.',
+  '登录请求较多，请稍后重试。': 'Too many login requests. Try again shortly.',
+  '页面切换未完成，请重试': 'Could not switch tabs. Try again.',
 };

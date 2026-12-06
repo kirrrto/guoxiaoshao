@@ -1,4 +1,5 @@
 <wxs module="i18n" src="../../i18n/render.wxs" />
+<page-meta page-style="color-scheme:{{_themeMode || 'light'}};" />
 <view class="page notice-page">
   <view class="page-heading notice-heading">
     <view class="page-title">{{i18n.t(ui,'公告与服务')}}</view>

@@ -256,6 +256,10 @@ async function sendTask({ task, config, sendImpl, repo, now, ownerId = 'notifier
   if (!claim.claimed) return claim.task || task;
   task = claim.task;
   const finish = async patch => {
+    if (typeof repo.finishNotification === 'function') {
+      const done = await repo.finishNotification({ id: task._id, ownerId, patch });
+      return done && done.task ? done.task : { ...task, ...patch };
+    }
     await repo.updateNotification(task._id, patch);
     return { ...task, ...patch };
   };

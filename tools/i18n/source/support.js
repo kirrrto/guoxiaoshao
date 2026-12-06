@@ -278,7 +278,7 @@ module.exports = {
   "查看服务状态": "View service status",
   "微信提醒权限未开启": "WeChat alert permission is off",
   "微信已拒绝到货提醒；库存监测继续，但提醒暂无法接收。{0}请到微信设置改为接收，再返回点「补充提醒次数」。": "WeChat has denied restock alerts. Stock checks continue. {0}Allow messages in WeChat settings, then return and tap Add alerts in Chinese.",
-  "已记录的 {0} 次会保留。": "Your {0} existing permissions are kept.",
+  "已记录的 {0} 次会保留。": "Your {0} existing permissions are kept. ",
   "前往微信设置": "Open WeChat settings",
   "库存观测更新延迟": "Stock updates delayed",
   "部分库存观测更新延迟，关注与提醒次数会保留，等待服务恢复即可。": "Some observations are delayed. Your watches and alert permissions are saved while service recovers.",

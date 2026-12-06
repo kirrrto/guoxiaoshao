@@ -38,11 +38,13 @@ function unescapeXml(text) {
 function parseXmlInternal(source, { allowDuplicateSiblings = false } = {}) {
   if (typeof source !== 'string' || Buffer.byteLength(source, 'utf8') > MAX_BODY_BYTES) fail('payment_callback_too_large');
   source = source.replace(/^\uFEFF/, '').replace(/^\s*<\?xml\s+version=["']1\.0["'](?:\s+encoding=["']UTF-8["'])?\s*\?>/i, '').trim();
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(source) || /<!DOCTYPE|<!ENTITY|<\?|<!--/i.test(source)) fail('payment_callback_invalid_xml');
+  const outsideCdata = source.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(source) || /<!DOCTYPE|<!ENTITY|<\?|<!--/i.test(outsideCdata)) fail('payment_callback_invalid_xml');
   let position = 0; let nodes = 0; let hasDuplicateFields = false;
+  const maxNodes = allowDuplicateSiblings ? 1024 : 256;
   const duplicateKeys = new Set();
   function element(depth) {
-    if (depth > 8 || ++nodes > 256) fail('payment_callback_invalid_xml');
+    if (depth > 8 || ++nodes > maxNodes) fail('payment_callback_invalid_xml');
     const opening = /^<([A-Za-z_][A-Za-z0-9_]*)(\s*\/)?>/.exec(source.slice(position));
     if (!opening) fail('payment_callback_invalid_xml');
     const name = opening[1]; position += opening[0].length;

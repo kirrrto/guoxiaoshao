@@ -32,8 +32,8 @@
 .market-watch { padding: var(--sp-12) 0; }
 .market-watch + .market-watch { border-top: 1px solid var(--line); }
 .market-watch:last-child { padding-bottom: 0; }
-.market-watch .market-watch-target { width: 100%; margin: 0; padding: 0; min-height: var(--tap); display: flex; justify-content: space-between; align-items: center; gap: var(--sp-12); background: transparent; border: 0; text-align: left; color: var(--text); line-height: var(--lh-snug); }
-.market-watch-copy { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.market-watch .market-watch-target { width: 100%; margin: 0; padding: 0; min-height: var(--tap); display: flex; justify-content: space-between; align-items: center; gap: var(--sp-12); background: transparent; border: 0; text-align: left; color: var(--text); font-size: var(--fs-body); font-weight: 400; line-height: var(--lh-snug); white-space: normal; }
+.market-watch-copy { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .market-watch-title { font-size: var(--fs-body); font-weight: 600; }
 .market-watch-actions { margin-top: var(--sp-8); }
 .market-watch-editor { margin-top: var(--sp-8); border-top: 1px solid var(--line); }

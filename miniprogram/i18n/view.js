@@ -19,9 +19,10 @@ function collect(value, full, words) {
   if (typeof value === 'string') {
     // Track trusted dictionary entries used by the normal translator, including
     // the product/color/store inside a composed label. Never copy raw user text.
-    const exact = full.words[value];
-    if (typeof exact === 'string') words.set(value, exact);
-    else if (ideograph.test(value)) text(full, value, (key, en) => words.set(key, en));
+    const normalized = value.includes('\u00a0') ? value.replace(/\u00a0/g, ' ') : value;
+    const exact = full.words[normalized];
+    if (typeof exact === 'string') words.set(normalized, exact);
+    else if (ideograph.test(normalized)) text(full, normalized, (key, en) => words.set(key, en));
   } else if (Array.isArray(value)) {
     for (const item of value) collect(item, full, words);
   } else if (value && typeof value === 'object') {

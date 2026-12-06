@@ -178,11 +178,18 @@ export function createMemoryRepo(seed = {}) {
       const { limit = 10, nowIso = new Date().toISOString() } = typeof options === 'number' ? { limit: options } : options;
       const cap = Number.isInteger(limit) ? Math.max(1, Math.min(25, limit)) : 10;
       const cutoff = new Date(Date.parse(nowIso) - 30 * 86400000).toISOString();
-      return all(COLLECTIONS.orders).filter(o => o.provider === 'wechat_virtual_payment'
+      const sortByReconcile = (a, b) => String(a.lastReconciledAt || '').localeCompare(String(b.lastReconciledAt || '')) || a._id.localeCompare(b._id);
+      const urgent = all(COLLECTIONS.orders).filter(o => o.provider === 'wechat_virtual_payment'
         && (o.status === 'paid'
           || (o.status === 'created' && o.createdAt >= cutoff)
-          || (['fulfilled', 'partially_refunded'].includes(o.status) && (!o.providerAcknowledgedAt || o.fulfilledAt >= cutoff))))
-        .sort((a, b) => String(a.lastReconciledAt || '').localeCompare(String(b.lastReconciledAt || '')) || a._id.localeCompare(b._id)).slice(0, cap);
+          || (['fulfilled', 'partially_refunded'].includes(o.status) && !o.providerAcknowledgedAt)))
+        .sort(sortByReconcile).slice(0, cap);
+      if (urgent.length >= cap) return urgent;
+      const seen = new Set(urgent.map(row => row._id));
+      const settled = all(COLLECTIONS.orders).filter(o => o.provider === 'wechat_virtual_payment'
+        && ['fulfilled', 'partially_refunded'].includes(o.status) && o.fulfilledAt >= cutoff && !seen.has(o._id))
+        .sort(sortByReconcile).slice(0, cap - urgent.length);
+      return [...urgent, ...settled];
     },
     async saveOrder(order) { put(COLLECTIONS.orders, order); },
     async listOrders(userKey, limit) { return all(COLLECTIONS.orders).filter(o => o.userKey === userKey).sort(byDesc('createdAt')).slice(0, limit || 20); },
@@ -227,7 +234,12 @@ export function createMemoryRepo(seed = {}) {
     },
     async releaseLease({ id, ownerId }) {
       const current = table(COLLECTIONS.config).get(id);
-      if (current && current.ownerId === ownerId) current.expiresAt = '1970-01-01T00:00:00.000Z';
+      if (!current || current.ownerId !== ownerId) return;
+      if (typeof id === 'string' && id.startsWith('pay_order_')) {
+        table(COLLECTIONS.config).delete(id);
+        return;
+      }
+      current.expiresAt = '1970-01-01T00:00:00.000Z';
     },
     async getCollectorStatus() { return get(COLLECTIONS.config, 'collector_status'); },
     async getRetentionStatus() { return get(COLLECTIONS.config, 'retention_status'); },
@@ -258,6 +270,10 @@ export function createMemoryRepo(seed = {}) {
       drop('queryGuards', COLLECTIONS.config, doc => doc.kind === 'query_guard' && doc.updatedAt < cutoffIso);
       drop('queryTargets', COLLECTIONS.config, doc => doc.kind === 'query_target' && doc.updatedAt < cutoffIso);
       drop('marketBudgets', COLLECTIONS.config, doc => doc.kind === 'market_budget' && doc.updatedAt < cutoffIso);
+      drop('orderLeases', COLLECTIONS.config, doc => doc.kind === 'order_lease' && doc.renewedAt < cutoffIso);
+      drop('deadlineAuthorizations', COLLECTIONS.config, doc => doc.kind === 'deadline_authorization' && doc.createdAt < cutoffIso);
+      drop('redemptionAttempts', COLLECTIONS.config, doc => doc.kind === 'member_redemption_attempts' && doc.updatedAt < cutoffIso);
+      drop('removedDeadlines', COLLECTIONS.deadlines, doc => doc.status === 'removed' && doc.removedAt < cutoffIso);
       // Same 60-day _id window as the CloudBase implementation.
       const oldestBudget = beijingDayKey(addDays(startOfDay(firstDay), -60));
       drop('budgets', COLLECTIONS.config, doc => /^collector_budget_\d{4}-\d{2}-\d{2}$/.test(doc._id) && doc._id.slice(-10) < firstDay && doc._id.slice(-10) >= oldestBudget);

@@ -24,8 +24,13 @@ function seeded() {
   for (const doc of [{ _id: 'old-grant', kind: 'subscription_grant', createdAt: old }, { _id: 'kept-grant', kind: 'subscription_grant', createdAt: kept },
     { _id: 'market_JP_collector_budget_2026-09-14', kind: 'market_budget', updatedAt: old },
     { _id: 'old-guard', kind: 'query_guard', updatedAt: old }, { _id: 'old-shared-target', kind: 'query_target', updatedAt: old }, { _id: 'collector_budget_2026-09-10', dayCount: 3 }, { _id: 'collector_budget_2026-09-15', dayCount: 3 },
+    { _id: 'pay_order_old', kind: 'order_lease', renewedAt: old }, { _id: 'pay_order_kept', kind: 'order_lease', renewedAt: kept },
+    { _id: 'deadline_authorization_old', kind: 'deadline_authorization', createdAt: old },
+    { _id: 'member_redemption_attempts_old', kind: 'member_redemption_attempts', updatedAt: old },
     { _id: 'runtime', updatedAt: old }, { _id: 'collector_status', updatedAt: old, expiresAt: old }, { _id: 'collector_lease', expiresAt: old },
     { _id: 'payment_receipt-x', kind: 'payment_receipt', createdAt: old }, { _id: 'member_redemption_claims_launch_30d_v1', claimed: 3, updatedAt: old }]) put(C.config, doc);
+  put(C.deadlines, { _id: 'old-removed-deadline', status: 'removed', removedAt: old });
+  put(C.deadlines, { _id: 'kept-active-deadline', status: 'active', createdAt: old });
   put(C.ledger, { _id: 'old-ledger', createdAt: old }); put(C.orders, { _id: 'old-order', createdAt: old });
   put(C.users, { _id: 'user' }); put(C.follows, { _id: 'follow', createdAt: old }); put(C.latest, { _id: 'latest', observedAt: old });
   return repo;
@@ -43,9 +48,10 @@ test('retention keeps the latest 10 Beijing days and never touches accounts, mon
   assert.deepEqual(ids(repo, C.queries), ['kept-query', 'old-pending'], 'a pending query may still owe a refund');
   assert.deepEqual(ids(repo, C.notifications), ['kept-sent', 'old-sending'], 'in-flight reminders stay');
   assert.deepEqual(ids(repo, C.health), []);
-  assert.deepEqual(ids(repo, C.config), ['collector_budget_2026-09-15', 'collector_lease', 'collector_status', 'kept-grant', 'member_redemption_claims_launch_30d_v1', 'payment_receipt-x', 'retention_status', 'runtime']);
+  assert.deepEqual(ids(repo, C.config), ['collector_budget_2026-09-15', 'collector_lease', 'collector_status', 'kept-grant', 'member_redemption_claims_launch_30d_v1', 'pay_order_kept', 'payment_receipt-x', 'retention_status', 'runtime']);
+  assert.deepEqual(ids(repo, C.deadlines), ['kept-active-deadline']);
   for (const collection of [C.ledger, C.orders, C.users, C.follows, C.latest]) assert.equal(repo.tables.get(collection).size, 1, collection);
-  assert.deepEqual(status.removed, { events: 1, queries: 1, notifications: 1, targetHealth: 1, subscriptionGrants: 1, queryGuards: 1, queryTargets: 1, marketBudgets: 1, budgets: 1 });
+  assert.deepEqual(status.removed, { events: 1, queries: 1, notifications: 1, targetHealth: 1, subscriptionGrants: 1, queryGuards: 1, queryTargets: 1, marketBudgets: 1, orderLeases: 1, deadlineAuthorizations: 1, redemptionAttempts: 1, removedDeadlines: 1, budgets: 1 });
 });
 
 test('retention compares instants on both sides of the Beijing cutoff and preserves store-local day keys', async () => {

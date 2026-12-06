@@ -142,13 +142,13 @@ function walk(dir) {
     const size = fs.statSync(file).size;
     frontendFiles++;
     frontendBytes += size;
-    const bundle = packageRoot(app, relative);
-    mainAndSubpackageBytes[bundle] = (mainAndSubpackageBytes[bundle] || 0) + size;
-    if (/\.(?:png|jpe?g|gif|svg|webp)$/i.test(entry.name)) imageBytes += size;
     if (exclusions.has(relative)) {
       excludedBytes += size;
       skippedFiles.push(relative);
     } else {
+      const bundle = packageRoot(app, relative);
+      mainAndSubpackageBytes[bundle] = (mainAndSubpackageBytes[bundle] || 0) + size;
+      if (/\.(?:png|jpe?g|gif|svg|webp)$/i.test(entry.name)) imageBytes += size;
       packagedFiles.push(relative);
       if (!/\.(?:js|json|wxml|wxss|wxs|png|jpe?g|gif|svg)$/i.test(relative)) unexpectedFiles.push(relative);
     }
@@ -200,6 +200,12 @@ report.consumerPackage = { miniprogramRoot: 'miniprogram/', sourceFilesAfterExcl
   ...imports };
 report.deliveryTargets = deliveryTargets;
 const outputAt = process.argv.indexOf('--out');
-if (outputAt !== -1) { const file = path.resolve(process.argv[outputAt + 1]); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(report, null, 2) + '\n'); }
+if (outputAt !== -1) {
+  const rawOut = process.argv[outputAt + 1];
+  if (!rawOut || rawOut.startsWith('--')) throw new Error('Missing file path after --out');
+  const file = path.resolve(rawOut);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(report, null, 2) + '\n');
+}
 console.log(JSON.stringify(report, null, 2));
 if (!report.passed) process.exitCode = 1;

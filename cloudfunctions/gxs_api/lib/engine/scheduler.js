@@ -39,6 +39,7 @@ const phaseOfKey = (key, intervalMs) => {
 };
 const ADMISSION_REASONS = new Set(['capacity_wait', 'minute_budget', 'daily_budget', 'auto_budget_reserved', 'upstream_paused']);
 const DAILY_REASONS = new Set(['daily_budget', 'auto_budget_reserved']);
+const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
 
 /** Merge follows into store-level request groups; identical targets are collapsed. */
 function buildGroups(follows, maxPartsPerRequest = 20) {
@@ -139,15 +140,19 @@ function createScheduler(options) {
     return fast ? Math.min(normalDue, requestedAt + fast) : normalDue;
   }
 
-  function storeDueAt(entry) {
-    const previous = storeLastRequestAt.get(entry.group.storeNumber);
+  function storeDueAt(entry, nowMs) {
+    let previous = storeLastRequestAt.get(entry.group.storeNumber);
+    if (previous !== undefined && nowMs !== undefined && previous > nowMs + MAX_FUTURE_SKEW_MS) {
+      previous = nowMs;
+      storeLastRequestAt.set(entry.group.storeNumber, nowMs);
+    }
     const fast = [opts.burstIntervalMs, opts.availableIntervalMs].filter(value => value > 0);
     const spacing = fast.length ? Math.min(opts.intervalMs, ...fast) : 0;
     return previous === undefined ? 0 : previous + spacing;
   }
 
   function dueAt(entry, nowMs) {
-    const earliest = Math.max(Math.min(entry.nextDueAt, confirmationDueAt(entry, nowMs)), entry.guardUntil || 0, admissionUntil, storeDueAt(entry));
+    const earliest = Math.max(Math.min(entry.nextDueAt, confirmationDueAt(entry, nowMs)), entry.guardUntil || 0, admissionUntil, storeDueAt(entry, nowMs));
     if (!entry.available || !opts.availableIntervalMs || !Number.isFinite(entry.availableRequestAt)) return earliest;
     // A fixed phase or another SKU's shorter store spacing cannot shorten
     // this group's interval. A change burst may, if still active at dispatch.
@@ -221,8 +226,10 @@ function createScheduler(options) {
 
   function setTargets(nextGroups) {
     const keep = new Set();
+    const activeTargetStores = new Set();
     for (const group of nextGroups) {
       keep.add(group.key);
+      activeTargetStores.add(group.storeNumber);
       if (!groups.has(group.key)) {
         const trackedAt = clock().getTime();
         const nextDueAt = opts.fixedCadence ? slotAfter(group.key, trackedAt) : 0;
@@ -230,6 +237,9 @@ function createScheduler(options) {
       }
     }
     for (const key of [...groups.keys()]) if (!keep.has(key)) groups.delete(key);
+    for (const store of [...storeLastRequestAt.keys()]) {
+      if (!activeTargetStores.has(store) && !activeStores.has(store)) storeLastRequestAt.delete(store);
+    }
   }
 
   function breakerAllows(nowMs) {
@@ -244,7 +254,8 @@ function createScheduler(options) {
 
   function trip(nowMs, reason, retryAfterMs) {
     breaker.trips += 1;
-    const cooldown = retryAfterMs || Math.min(opts.breaker.maxCooldownMs, opts.breaker.cooldownMs * 2 ** Math.min(breaker.trips - 1, 6));
+    const boundedRetry = retryAfterMs ? Math.min(opts.breaker.maxCooldownMs, retryAfterMs) : null;
+    const cooldown = boundedRetry || Math.min(opts.breaker.maxCooldownMs, opts.breaker.cooldownMs * 2 ** Math.min(breaker.trips - 1, 6));
     breaker.state = 'open';
     breaker.openedAt = nowMs;
     breaker.until = Math.max(breaker.until || 0, nowMs + cooldown);
@@ -342,13 +353,15 @@ function createScheduler(options) {
     entry.availableRequestAt = null;
     // Admission can delay HTTP after tick(). Keep a conservative checkpoint
     // while persistence is pending or the transport has no usable start time.
-    storeLastRequestAt.set(group.storeNumber, Math.max(storeLastRequestAt.get(group.storeNumber) ?? -Infinity, finishedMs));
+    const previousStoreAt = storeLastRequestAt.get(group.storeNumber);
+    const trustedStoreAt = previousStoreAt !== undefined && previousStoreAt <= finishedMs + MAX_FUTURE_SKEW_MS ? previousStoreAt : -Infinity;
+    storeLastRequestAt.set(group.storeNumber, Math.max(trustedStoreAt, finishedMs));
     // The transport stamps its own HTTP call after budget/lease admission.
     const startedMs = typeof record.startedAt === 'string' ? Date.parse(record.startedAt) : NaN;
     const hasStart = startedMs >= nowMs && startedMs <= finishedMs && new Date(startedMs).toISOString() === record.startedAt;
     const requestAt = hasStart ? startedMs : nowMs;
     entry.scheduleDelayMs = Math.max(0, requestAt - entry.plannedAt);
-    if (health.lastRequestAt !== null) addSample(health.requestInterval, requestAt - health.lastRequestAt);
+    if (health.lastRequestAt !== null && requestAt >= health.lastRequestAt) addSample(health.requestInterval, requestAt - health.lastRequestAt);
     health.lastRequestAt = requestAt;
     health.requests += 1;
     addSample(health.latency, Number.isFinite(record.elapsedMs) ? record.elapsedMs : finishedMs - nowMs);

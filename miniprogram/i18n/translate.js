@@ -18,6 +18,13 @@ function format(value,args) {
 }
 function captures(value, rule) {
   var chunks=rule.literals;
+  if (value.indexOf('\n')!==-1) {
+    var hasNewline=false;
+    for (var m=0;m<chunks.length;m++) {
+      if (chunks[m].indexOf('\n')!==-1) { hasNewline=true; break; }
+    }
+    if (!hasNewline) return null;
+  }
   if (value.indexOf(chunks[0])!==0) return null;
   var start=chunks[0].length, args=[];
   for (var i=0;i<rule.slots.length;i++) {
@@ -33,17 +40,18 @@ function captures(value, rule) {
 }
 function lookup(I,value,depth,used) {
   if (!I || typeof value!=='string' || value==='') return value;
-  var exact=I.words[value];
+  var source=value.indexOf('\u00a0')!==-1 ? value.split('\u00a0').join(' ') : value;
+  var exact=I.words[source];
   if (typeof exact==='string') {
-    if (used) used(value,exact);
+    if (used) used(source,exact);
     return exact;
   }
   if (depth>=3) return value;
   var ideograph=false;
-  for (var h=0;h<value.length;h++) { var code=value.charCodeAt(h); if (code>=11904 && code<=40959) { ideograph=true; break; } }
+  for (var h=0;h<source.length;h++) { var code=source.charCodeAt(h); if (code>=11904 && code<=40959) { ideograph=true; break; } }
   if (!ideograph) return value;
   for(var j=0;j<I.patterns.length;j++){
-    var rule=I.patterns[j], matched=captures(value,rule);
+    var rule=I.patterns[j], matched=captures(source,rule);
     if(!matched) continue;
     for(var k=0;k<matched.length;k++) matched[k]=lookup(I,matched[k],depth+1,used);
     return format(rule.value,matched);
@@ -51,7 +59,7 @@ function lookup(I,value,depth,used) {
   var separators=['\n',' · ',' / ','、','：','。','；'];
   var joins=['\n',' · ',' / ', ', ', ': ', ' ', ' '];
   for(var n=0;n<separators.length;n++){
-    var units=value.split(separators[n]);
+    var units=source.split(separators[n]);
     if (units.length<2) continue;
     for(var u=0;u<units.length;u++) units[u]=lookup(I,units[u],depth+1,used);
     return units.join(joins[n]);

@@ -1,4 +1,5 @@
 <wxs module="i18n" src="../../i18n/render.wxs" />
+<page-meta page-style="color-scheme:{{_themeMode || 'light'}};" />
 <view class="page guide-page">
   <view class="page-heading brand-page-heading"><image class="page-mark brand-page-logo" src="/images/brand/logo-mint-144.png" mode="aspectFit" aria-hidden="true" /><view class="page-title">{{i18n.t(ui,'选购与取货攻略')}}</view></view>
 

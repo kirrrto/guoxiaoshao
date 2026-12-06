@@ -112,6 +112,10 @@ function notificationTestMethods(transaction, applyLedgerIn) {
       }
       const finished = { ...record, status, reason, settledAt: nowIso, refunded: status === 'failed' ? record.charged : 0 };
       await tx.put(C.notificationTests, finished);
+      if ((status === 'accepted' || status === 'failed') && currentUser.notificationTestSendingId === record._id) {
+        currentUser = { ...currentUser, notificationTestSendingId: null };
+        await tx.put(C.users, currentUser);
+      }
       return snapshot(finished, currentUser);
     }),
     feedbackNotificationTest: ({ userKey, requestId, outcome, nowIso }) => run(async tx => {

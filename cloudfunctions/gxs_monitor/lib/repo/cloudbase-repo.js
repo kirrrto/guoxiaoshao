@@ -22,6 +22,7 @@ const { selectObservationCoverage } = require('./observation-storage');
 const CHUNK = 20;
 // Read-only ID queries fit one server page; write/delete batches stay at 20.
 const READ_ID_CHUNK = 100;
+const scrubUserKeys = text => String(text || '').replace(/wx[a-zA-Z0-9]{16}:[A-Za-z0-9_-]{6,64}/g, 'wx***:<redacted>');
 
 function isTransactionConflict(error) {
   if (!error || typeof error !== 'object') return false;
@@ -70,6 +71,7 @@ function createCloudbaseRepo(db, { sleep = ms => new Promise(resolve => setTimeo
     _.or([{ market: _.exists(false) }, { market: null }, { market: 'CN' }])]));
   const transaction = body => db.runTransaction(async transaction => {
     const cache = new Map();
+    let attemptedInsert = false;
     const get = async (collection, id) => {
       const key = `${collection}\0${id}`;
       if (!cache.has(key)) cache.set(key, await transactionGet(transaction, collection, id));
@@ -82,20 +84,30 @@ function createCloudbaseRepo(db, { sleep = ms => new Promise(resolve => setTimeo
       // response:null with response:{...} that way fails in MongoDB. set()
       // replaces the transaction's complete document and preserves null/object transitions.
       if (previous) await transaction.collection(collection).doc(_id).set({ data });
-      else await transaction.collection(collection).add({ data: doc });
+      else {
+        attemptedInsert = true;
+        await transaction.collection(collection).add({ data: doc });
+      }
       cache.set(`${collection}\0${_id}`, doc);
     };
-    return body({ get, put });
+    try {
+      return await body({ get, put });
+    } catch (error) {
+      if (attemptedInsert && error && typeof error === 'object') error._attemptedInsert = true;
+      throw error;
+    }
   }, 0);
   const run = async body => {
     // Keep the SDK's original four-attempt budget. Disabling its immediate
     // recursive retries makes it roll back the failed transaction first.
-    // Then jitter only explicit conflicts; an uncertain network/write outcome
-    // must escape unchanged. These callbacks contain database work, never sends.
+    // Then jitter only explicit conflicts or concurrent first-insert duplicate
+    // key races; an uncertain network/write outcome must escape unchanged.
+    // These callbacks contain database work, never sends.
     for (let attempt = 0; ; attempt++) {
       try { return await transaction(body); }
       catch (error) {
-        if (attempt >= 3 || !isTransactionConflict(error)) throw error;
+        const retryable = isTransactionConflict(error) || (Boolean(error && error._attemptedInsert) && isDuplicateKeyError(error));
+        if (attempt >= 3 || !retryable) throw error;
         const baseMs = 25 * 2 ** attempt;
         // Total retry waiting stays below 350ms across all three retries.
         await sleep(baseMs + Math.floor(random() * baseMs));
@@ -363,19 +375,32 @@ function createCloudbaseRepo(db, { sleep = ms => new Promise(resolve => setTimeo
       const cap = Number.isInteger(limit) ? Math.max(1, Math.min(25, limit)) : 10;
       const cutoff = new Date(Date.parse(nowIso) - 30 * 86400000).toISOString();
       const settledStatus = _.in(['fulfilled', 'partially_refunded']);
-      const where = _.and([
+      const urgentWhere = _.and([
         { provider: 'wechat_virtual_payment', status: _.in(['created', 'paid', 'fulfilled', 'partially_refunded']) },
         _.or([
           { status: 'paid' },
           { status: 'created', createdAt: _.gte(cutoff) },
           { status: settledStatus, providerAcknowledgedAt: _.eq(null) },
           { status: settledStatus, providerAcknowledgedAt: _.exists(false) },
-          { status: settledStatus, fulfilledAt: _.gte(cutoff) },
         ]),
       ]);
-      // Sort and limit in the database: never load all pending / historical
-      // orders just to select a small compensation batch in process memory.
-      return readAll(col(COLLECTIONS.orders).where(where).orderBy('lastReconciledAt', 'asc').orderBy('_id', 'asc'), cap);
+      // Prioritize unfulfilled / unacknowledged orders first so settled refund-watch
+      // orders cannot starve urgent fulfillment or platform acknowledgements.
+      const urgent = await readAll(col(COLLECTIONS.orders).where(urgentWhere).orderBy('lastReconciledAt', 'asc').orderBy('_id', 'asc'), cap);
+      if (urgent.length >= cap) return urgent.slice(0, cap);
+      const settledWhere = _.and([
+        { provider: 'wechat_virtual_payment', status: settledStatus, fulfilledAt: _.gte(cutoff) },
+      ]);
+      const seen = new Set(urgent.map(row => row._id));
+      const settled = await readAll(col(COLLECTIONS.orders).where(settledWhere).orderBy('lastReconciledAt', 'asc').orderBy('_id', 'asc'), cap);
+      for (const row of settled) {
+        if (urgent.length >= cap) break;
+        if (!seen.has(row._id)) {
+          seen.add(row._id);
+          urgent.push(row);
+        }
+      }
+      return urgent;
     },
     async saveOrder(order) {
       const { _id, ...data } = order;
@@ -479,6 +504,10 @@ function createCloudbaseRepo(db, { sleep = ms => new Promise(resolve => setTimeo
 
     // ---- collector lease & status ------------------------------------------
     async releaseLease({ id, ownerId }) {
+      if (typeof id === 'string' && id.startsWith('pay_order_')) {
+        await col(COLLECTIONS.config).where({ _id: id, ownerId }).remove();
+        return;
+      }
       await col(COLLECTIONS.config).where({ _id: id, ownerId }).update({ data: { expiresAt: '1970-01-01T00:00:00.000Z' } });
     },
     async getCollectorStatus() {
@@ -500,7 +529,7 @@ function createCloudbaseRepo(db, { sleep = ms => new Promise(resolve => setTimeo
         try { const response = await operation(); result[name] = response && response.stats ? response.stats.removed || response.stats.updated || 0 : 0; }
         catch (error) {
           // Default-off deployments may not have created the new collections.
-          if (!isMissingCollectionError(error)) result.errors[name] = String(error && (error.errMsg || error.message) || error);
+          if (!isMissingCollectionError(error)) result.errors[name] = scrubUserKeys(error && (error.errMsg || error.message) || error);
         }
       };
       await runCleanup('removedEvents', () => col(COLLECTIONS.growthEvents).where({ receivedAt: _.lt(eventCutoff) }).remove());
@@ -526,6 +555,10 @@ function createCloudbaseRepo(db, { sleep = ms => new Promise(resolve => setTimeo
         queryGuards: [col(COLLECTIONS.config).where({ kind: 'query_guard', updatedAt: _.lt(cutoffIso) })],
         queryTargets: [col(COLLECTIONS.config).where({ kind: 'query_target', updatedAt: _.lt(cutoffIso) })],
         marketBudgets: [col(COLLECTIONS.config).where({ kind: 'market_budget', updatedAt: _.lt(cutoffIso) })],
+        orderLeases: [col(COLLECTIONS.config).where({ kind: 'order_lease', renewedAt: _.lt(cutoffIso) })],
+        deadlineAuthorizations: [col(COLLECTIONS.config).where({ kind: 'deadline_authorization', createdAt: _.lt(cutoffIso) })],
+        redemptionAttempts: [col(COLLECTIONS.config).where({ kind: 'member_redemption_attempts', updatedAt: _.lt(cutoffIso) })],
+        removedDeadlines: [col(COLLECTIONS.deadlines).where({ status: 'removed', removedAt: _.lt(cutoffIso) })],
         budgets: byIds(COLLECTIONS.config, budgetIds),
       };
       const removed = {}, errors = {};
@@ -536,7 +569,10 @@ function createCloudbaseRepo(db, { sleep = ms => new Promise(resolve => setTimeo
             const result = await query.remove();
             removed[name] += result && result.stats ? result.stats.removed || 0 : 0;
           }
-        } catch (error) { errors[name] = String(error && (error.errMsg || error.message) || error); }
+        } catch (error) {
+          if (name === 'removedDeadlines' && isMissingCollectionError(error)) continue;
+          errors[name] = scrubUserKeys(error && (error.errMsg || error.message) || error);
+        }
       }
       return { removed, errors };
     },

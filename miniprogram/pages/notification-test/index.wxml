@@ -1,4 +1,5 @@
 <wxs module="i18n" src="../../i18n/render.wxs" />
+<page-meta page-style="color-scheme:{{_themeMode || 'light'}};" />
 <view class="page test-page">
   <view class="page-heading test-hero"><view class="page-title test-title">{{i18n.t(ui,'体验微信提醒')}}</view></view>
   <view class="card test-card test-main">

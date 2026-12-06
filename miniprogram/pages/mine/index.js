@@ -1,13 +1,12 @@
 const languageUI = require('../../utils/language');
 const navigation = require('../../utils/navigation');
 const { reminderPanelMethods } = require('../../utils/reminder-panel');
-const { restockSubscription, soldoutSubscription, activeDnd, LOW_CREDITS } = require('../../utils/reminder-readiness');
-const { getAuthorizationState, buildConsentReport } = require('../../utils/reminder-credits');
+const { restockSubscription, soldoutSubscription, activeDnd, LOW_CREDITS, notificationAdvice } = require('../../utils/reminder-readiness');
+const { getAuthorizationState, buildConsentReport, topUpReminderCredit } = require('../../utils/reminder-credits');
 const { dndPeriods, dndSummary, dndStatus, MAX_DND_PERIODS, validateDndPeriods } = require('../../utils/dnd');
 const { peekTestReturn, peekTestReturnUrl, consumeTestReturnUrl } = require('../../utils/journey-context');
 const { call, showError, toast, newId } = require('../../utils/api');
 const { getBootstrap, getCatalog, currentCatalog, getFollows, invalidateBootstrap, invalidateFollows, publishSettings, publishQuota, subscribeQuota, currentQuota, currentQuotaOwner } = require('../../utils/store');
-const { topUpReminderCredit } = require('../../utils/reminder-credits');
 const { confirmTap } = require('../../utils/haptic');
 const { VERSION } = require('../../config/version');
 const { RELEASE_NOTES } = require('../../config/release-notes');
@@ -21,7 +20,6 @@ function versionLabel() {
 }
 const fmt = require('../../utils/format');
 const { syncTabBar, switchToTab, releaseTabBar, setTabBarOverlay } = require('../../utils/tab-bar');
-const { notificationAdvice } = require('../../utils/reminder-readiness');
 const { shareAppMessage, shareTimeline } = require('../../utils/share');
 const { paymentAvailability, createPaymentController, purchaseNotice, planPurchasable, purchaseGate } = require('../../utils/member-payment');
 const { memberProducts, planId, upgradeProducts, renewalPreview, choosePurchasablePlan } = require('../../utils/member-products');
@@ -321,6 +319,7 @@ Page(require('../../utils/language').page('mine', {
     this.nativePromptHiddenAt = getAuthorizationState().nativeBusy ? Date.now() : 0;
     this.disconnectOfferObserver();
     this.orderConsentGeneration = (this.orderConsentGeneration || 0) + 1;
+    this.notificationConsentGeneration = (this.notificationConsentGeneration || 0) + 1;
     this.paymentConsentGeneration = (this.paymentConsentGeneration || 0) + 1;
     this.pageVisible = false;
     if (this.notificationReadPromise) {
@@ -445,7 +444,7 @@ Page(require('../../utils/language').page('mine', {
           content: type === 'clear'
             ? `将移除当前显示的 ${action.ids.length} 条可清理记录。待确认订单和其他记录会保留。仅隐藏个人记录，不影响会员权益、支付核对或后台账务。`
             : '仅从你的会员记录中隐藏这一条，不影响会员权益、支付核对或后台账务。',
-          confirmText: type === 'clear' ? '确认清空' : '确认删除', confirmColor: '#00C375', cancelText: '取消',
+          confirmText: type === 'clear' ? '确认清空' : '确认删除', confirmColor: '#A83E3E', cancelText: '取消',
           success: result => resolve(Boolean(result.confirm)), fail: () => resolve(false) });
       });
     } finally {
@@ -529,6 +528,7 @@ Page(require('../../utils/language').page('mine', {
       this.offerSeen = new Set();
       this.orderAccountGeneration = (this.orderAccountGeneration || 0) + 1;
       this.orderConsentGeneration = (this.orderConsentGeneration || 0) + 1;
+      this.notificationConsentGeneration = (this.notificationConsentGeneration || 0) + 1;
       this.ordersGeneration = (this.ordersGeneration || 0) + 1;
       this.ordersLoadedAt = 0;
       this.hiddenOrderIds = new Set();
@@ -845,7 +845,7 @@ Page(require('../../utils/language').page('mine', {
       prepareSession: async () => {
         const app = typeof getApp === 'function' ? getApp() : null;
         const cloud = app && (typeof app.ensureCloud === 'function' ? await app.ensureCloud() : await app.cloudReady);
-        if (cloud && typeof cloud.ensureSession === 'function') await cloud.ensureSession({ minTtlMs: 60000 });
+        if (cloud && typeof cloud.ensureSession === 'function') await cloud.ensureSession({ minTtlMs: 60000, pinForMs: 25000 });
       },
       onDiagnostic: (eventName, fields) => this.trackConversion(eventName, fields),
       onPriceChanged: product => this.applyPriceChange(product),
@@ -1175,8 +1175,10 @@ Page(require('../../utils/language').page('mine', {
   },
 
   async confirmNotificationAction(action) {
-    if (this.notificationUnloaded || this.data.notificationActionBusy || this.data.notificationConfirming) return;
+    if (this.notificationUnloaded || this.pageVisible === false || this.data.notificationActionBusy || this.data.notificationConfirming) return;
     const session = this.pageSession || 0;
+    const consent = this.notificationConsentGeneration || 0;
+    const account = this.orderAccount();
     if (action.type === 'clear') this.confirmingNotificationClear = action;
     this.setData({ notificationConfirming: true });
     let confirmed = false;
@@ -1193,7 +1195,10 @@ Page(require('../../utils/language').page('mine', {
       if (this.confirmingNotificationClear === action) this.confirmingNotificationClear = null;
       if (this.isCurrentSession(session)) this.setData({ notificationConfirming: false });
     }
-    if (confirmed && this.isCurrentSession(session)) return this.applyNotificationAction(action);
+    if (confirmed && this.isCurrentSession(session) && consent === (this.notificationConsentGeneration || 0)
+      && account === this.orderAccount() && this.pageVisible !== false) {
+      return this.applyNotificationAction(action);
+    }
   },
 
   onDeleteNotification(e) {

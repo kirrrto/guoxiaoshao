@@ -1,6 +1,8 @@
 'use strict';
 const { ApiError } = require('../errors');
 const DAY_MS = 86400000;
+const PLAN_RANK = Object.freeze({ member_365d: 3, member_30d: 2, member_7d: 1 });
+const segmentRank = item => (item && typeof item.planId === 'string' && Object.prototype.hasOwnProperty.call(PLAN_RANK, item.planId) ? PLAN_RANK[item.planId] : 0);
 const nonnegative = value => Number.isSafeInteger(value) && value >= 0;
 const invalid = () => { throw new ApiError('invalid_membership_state', '会员权益记录状态异常，请联系客服核对'); };
 const parseTime = value => { const ms = Date.parse(value); if (!Number.isFinite(ms)) invalid(); return ms; };
@@ -65,7 +67,11 @@ function grant(membership, { orderId, source, milliseconds, nowIso, planId }) {
   if (typeof orderId !== 'string' || !orderId || !nonnegative(milliseconds) || milliseconds === 0) invalid();
   const settled = settle(membership, nowIso), ledger = settled.entitlements;
   if (ledger.segments.some(segment => segment.orderId === orderId)) throw new ApiError('membership_entitlement_conflict', '该订单的会员权益已存在，请联系客服核对');
-  ledger.segments.push({ orderId, source: source || 'membership_order', remainingMs: milliseconds, ...(planId ? { planId } : {}) });
+  const entry = { orderId, source: source || 'membership_order', remainingMs: milliseconds, ...(planId ? { planId } : {}) };
+  const newRank = segmentRank(entry);
+  const insertAt = newRank > 0 ? ledger.segments.findIndex(item => segmentRank(item) < newRank) : -1;
+  if (insertAt >= 0) ledger.segments.splice(insertAt, 0, entry);
+  else ledger.segments.push(entry);
   return { ...materialize(settled, ledger), source: source || 'membership_order' };
 }
 

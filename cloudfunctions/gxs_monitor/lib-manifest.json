@@ -18,8 +18,8 @@
   "files": [
     {
       "path": "apple-pickup.js",
-      "bytes": 11942,
-      "sha256": "f434cf3cabc8e4755a0aa45ab1ccb7a367ae9fb83d425800232d0d2d06cdeca2"
+      "bytes": 11955,
+      "sha256": "ece8cb518eea73e690960c9e14331c58f6158924042ba1120604b15fc16bc5b1"
     },
     {
       "path": "collections.js",
@@ -48,13 +48,13 @@
     },
     {
       "path": "engine/capacity-budget.js",
-      "bytes": 3970,
-      "sha256": "10d6cc47f27202a09298cd928d9ca5f7949b3ad5b340357b508db0b91cf8d437"
+      "bytes": 4343,
+      "sha256": "a09b1bb99c508f27596ba02614e47b34d29f70afeaf682706c04063bcaac09f9"
     },
     {
       "path": "engine/collector.js",
-      "bytes": 37308,
-      "sha256": "5d9c595e5902d51e357936b976782a9608c171df9a767d549a5ec7ce7d2ae6e5"
+      "bytes": 38344,
+      "sha256": "cd0147a3fec73b12227ce8528a49330c0ef54ba0398a2afb78ba6f36e145b3aa"
     },
     {
       "path": "engine/current-availability.js",
@@ -63,8 +63,8 @@
     },
     {
       "path": "engine/deadline.js",
-      "bytes": 4965,
-      "sha256": "0e3c1452fe3c6343ec2e4d7ae11e5c68d418f7b9a7314fc0d1c12cd04ce08a09"
+      "bytes": 5917,
+      "sha256": "db472039ae752c198f91a294b04857f0d374a44641fe33a73304b1578405f464"
     },
     {
       "path": "engine/events.js",
@@ -88,8 +88,8 @@
     },
     {
       "path": "engine/notifier.js",
-      "bytes": 23793,
-      "sha256": "515970ec41d9560e2b1d5703b0fd984104b1d7632ad77d6184b42b5cf91bb83e"
+      "bytes": 24008,
+      "sha256": "7b5b02435285205542dca98393cfe591bb7efe20292ac3a5bdc5ac53e6891c28"
     },
     {
       "path": "engine/observation-day.js",
@@ -118,8 +118,8 @@
     },
     {
       "path": "engine/scheduler.js",
-      "bytes": 35764,
-      "sha256": "c6fb8d324c6e7322a99e3a6a4819b4fd2f736d42c3a5bd888c6beda3ca76eb0c"
+      "bytes": 36576,
+      "sha256": "7457030bc2ddd8f06c102ee4b5b68c5a6e34ebf71501af4f82a8af1adfddca04"
     },
     {
       "path": "engine/wechat-sender.js",
@@ -178,13 +178,13 @@
     },
     {
       "path": "repo/atomic-ops.js",
-      "bytes": 61526,
-      "sha256": "964d295e580a102eccacb2851a1fac209bcac52027db183f9a353e783a132c96"
+      "bytes": 61998,
+      "sha256": "e363f42e1dd0827837aae5fec28d837588cf6bf561e1586c001bfccb479c26bb"
     },
     {
       "path": "repo/cloudbase-repo.js",
-      "bytes": 30587,
-      "sha256": "2668c26b18c0581e3df639c760ab56295aced983a30c8ea98fd0dd47a5d6b643"
+      "bytes": 32466,
+      "sha256": "3688ce3329f1c11882f148283b73af8be6ed95428242b26458e2ddbd0f1e3f0c"
     },
     {
       "path": "repo/current-availability.js",
@@ -193,8 +193,8 @@
     },
     {
       "path": "repo/deadline.js",
-      "bytes": 9712,
-      "sha256": "00c5d86d2fa0beb0300330adcf0465a5597145eb22e61f96c914634652895a68"
+      "bytes": 9987,
+      "sha256": "f04e0e88ebfa153a35eaef6df284f2abd2e88c9c72601ad03bc205bbbc240096"
     },
     {
       "path": "repo/growth.js",
@@ -213,8 +213,8 @@
     },
     {
       "path": "repo/notification-test.js",
-      "bytes": 8909,
-      "sha256": "c81ce9967a3fc01e06829d424c12831f83a5c01d29f3e38586a7491708d157df"
+      "bytes": 9152,
+      "sha256": "1d95631c26de2d79e321dd02134ff898288ba5e687f8366d9d3cf5e87c197a49"
     },
     {
       "path": "repo/observation-storage.js",
@@ -223,8 +223,8 @@
     },
     {
       "path": "repo/owner-annual-gift.js",
-      "bytes": 3207,
-      "sha256": "afb1be5e8ff45c7472fdf823e278ed59fa17bab96505b1b687e56144ef2a8b6d"
+      "bytes": 3168,
+      "sha256": "6be8ce14b200be9cb514894974fe4cceb647a8b20ddcfeb9a7c11e2a0d588f4a"
     },
     {
       "path": "repo/query-target.js",
@@ -243,8 +243,8 @@
     },
     {
       "path": "repo/upstream-guard.js",
-      "bytes": 12340,
-      "sha256": "8afd6346113af13e766139021e08cafc7ec24451da2058e3865c9365eaaab1d2"
+      "bytes": 12337,
+      "sha256": "41185d31f4fb6fd50e23d623dec8d67aaaf1b0f12f43898c3e9592e48438fdd3"
     },
     {
       "path": "rules/access.js",
@@ -273,8 +273,8 @@
     },
     {
       "path": "rules/membership-entitlements.js",
-      "bytes": 4891,
-      "sha256": "4d78a35bff81f81fe335eec645dccbafdd62d488094bc18d2aabee6e7bf034e7"
+      "bytes": 5370,
+      "sha256": "7b83c38e9eddc5697f44b7e42999a6e681901b7884a654b1b491726950c6bd43"
     },
     {
       "path": "rules/membership.js",

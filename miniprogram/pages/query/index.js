@@ -15,9 +15,8 @@ const { hasActiveStockTarget, monitorPollDelay } = require('../../utils/poll');
 const { resolveQueryNotice, noticeUnreadCount, nextNoticeChangeAt } = require('../../utils/query-notice');
 const { confirmTap } = require('../../utils/haptic');
 const { productImageFit, withImageFit, productThumbnailUrl } = require('../../utils/product-image-fit');
-const { availableStoreChoices } = require('../../utils/observation-insights');
+const { availableStoreChoices, canOfferLiveChoices } = require('../../utils/observation-insights');
 const { resultNextAction, targetEvidence, targetSignature } = require('../../utils/result-next-action');
-const { canOfferLiveChoices } = require('../../utils/observation-insights');
 
 let _reminderCredits, _alternatives, _checkoutContext, _conversion;
 const reminderCredits = () => _reminderCredits || (_reminderCredits = require('../../utils/reminder-credits'));
@@ -268,8 +267,8 @@ Page(require('../../utils/language').page('query', {
         const boot = await account;
         if (this.pageRetired) return;
         if (boot !== initialBoot) this.applyBoot(boot);
-        const latestCatalog = await getCatalog();
-        if (latestCatalog !== this.catalog || this.data.catalogVersion !== latestCatalog.version) {
+        const latestCatalog = getApp().globalData.catalog || await getCatalog();
+        if (latestCatalog && (latestCatalog !== this.catalog || this.data.catalogVersion !== latestCatalog.version)) {
           this.applyCatalog(latestCatalog);
         }
       }

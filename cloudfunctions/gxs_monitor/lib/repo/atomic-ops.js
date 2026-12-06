@@ -222,7 +222,7 @@ function atomicMethods(run, { readUpstreamBreaker } = {}) {
     acquireLease: ({ id, ownerId, now, expiresAt }) => run(async tx => {
       const current = await tx.get(C.config, id);
       if (current && current.ownerId !== ownerId && current.expiresAt > now) return { acquired: false, holder: current.ownerId, expiresAt: current.expiresAt };
-      await tx.put(C.config, { _id: id, ownerId, expiresAt, renewedAt: now, acquiredAt: current && current.ownerId === ownerId ? current.acquiredAt : now });
+      await tx.put(C.config, { _id: id, ...(typeof id === 'string' && id.startsWith('pay_order_') ? { kind: 'order_lease' } : {}), ownerId, expiresAt, renewedAt: now, acquiredAt: current && current.ownerId === ownerId ? current.acquiredAt : now });
       return { acquired: true, holder: ownerId, expiresAt };
     }),
     saveCollectorStatus: (status, collectorLease) => run(async tx => {
@@ -704,6 +704,14 @@ function atomicMethods(run, { readUpstreamBreaker } = {}) {
       const claimed = { ...task, status: 'sending', ownerId, leaseUntil, startedAt: now };
       await tx.put(C.notifications, claimed);
       return { claimed: true, task: claimed };
+    }),
+
+    finishNotification: ({ id, ownerId, patch }) => run(async tx => {
+      const task = await tx.get(C.notifications, id);
+      if (!task || task.status !== 'sending' || task.ownerId !== ownerId) return { updated: false, task };
+      const finished = { ...task, ...patch };
+      await tx.put(C.notifications, finished);
+      return { updated: true, task: finished };
     }),
 
     // The final regional send decision must see the watch revision and the

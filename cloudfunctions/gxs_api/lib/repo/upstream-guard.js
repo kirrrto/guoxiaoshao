@@ -33,7 +33,7 @@ function retryAfterMs(value, now) {
   if (typeof value !== 'string' || !value.trim()) return 0;
   const seconds = Number(value);
   const result = Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : Date.parse(value) - now;
-  return Number.isFinite(result) ? Math.max(0, Math.min(result, 2147483647)) : 0;
+  return Number.isFinite(result) ? Math.max(0, Math.min(result, 1800000)) : 0;
 }
 function needsBreakerReset(state) {
   return state.reason || state.probeId || state.probeUntil || state.trips || (state.failures || []).length;
