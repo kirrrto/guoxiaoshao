@@ -7,7 +7,7 @@
       <text class="test-context-label">{{i18n.t(ui,(receiptLabel))}}</text>
       <text wx:if="{{receiptTime}}">{{i18n.m(ui,(receiptTimeLabel),[receiptTime])}}</text>
     </view>
-    <view wx:if="{{!needsStatusCheck}}" class="test-progress" aria-label="{{i18n.t(ui,'微信提醒体验进度')}}">
+    <view wx:if="{{test && !needsStatusCheck}}" class="test-progress" aria-label="{{i18n.t(ui,'微信提醒体验进度')}}">
       <view wx:for="{{progress}}" wx:key="id" class="test-progress-step test-progress-{{item.state}}">
         <view class="test-progress-number">{{i18n.t(ui,(index + 1))}}</view><view class="test-progress-title">{{i18n.t(ui,(item.title))}}</view><view class="test-progress-detail">{{i18n.t(ui,(item.detail))}}</view>
       </view>
@@ -38,7 +38,6 @@
       </view>
     </block>
     <block wx:elif="{{ready}}">
-      <view class="test-heading">{{i18n.t(ui,'先给自己发一条')}}</view>
       <view class="test-copy">{{i18n.t(ui,'允许微信授权后，在「服务通知」中查收标注【测试】的消息。')}}</view>
     </block>
     <view wx:if="{{error}}" class="test-error" aria-role="alert">{{i18n.t(ui,(error))}}</view>
@@ -57,7 +56,6 @@
         <view wx:else class="test-cost"><text>{{i18n.t(ui,'每条消耗')}} <text class="test-cost-number">{{i18n.t(ui,'1 次')}}</text>{{i18n.t(ui,'查询／体验次数')}}</text><text>{{i18n.m(ui,'可用 {0} 次',[(balance)])}}</text></view>
         <view wx:if="{{test && test.status === 'uncertain' && test.feedback}}" class="test-action-caption">{{i18n.t(ui,cost === 0 ? '原测试结果仍未知。再次体验会新建测试。' : '原测试结果仍未知，扣次记录保留。再次体验会新建测试，另消耗 1 次。')}}</view>
         <button class="btn btn-block {{test && (test.status === 'accepted' || test.status === 'uncertain') ? 'test-secondary test-again' : 'btn-primary test-primary'}}" hover-class="btn-primary-pressed" bindtap="onStart" disabled="{{busy || loading || !ready || balance < cost}}" loading="{{busy}}">{{i18n.t(ui,(test && test.status === 'uncertain' ? (cost === 0 ? '重新授权新测试' : '重新授权新测试 · 1 次') : test && test.status === 'accepted' ? (cost === 0 ? '再体验一条' : '再体验一条 · 1 次') : (cost === 0 ? '授权并发送测试' : '授权并发送测试 · 1 次')))}}</button>
-        <view wx:if="{{!test && cost > 0}}" class="test-action-caption">{{i18n.t(ui,'免费用户也可体验，会员同样消耗 1 次额度。')}}</view>
       </block>
       <button wx:if="{{test || error || !ready || canContinue || pendingOther}}" class="btn btn-block {{needsStatusCheck ? 'btn-primary test-primary' : 'test-secondary'}} test-check" hover-class="ui-control-pressed" bindtap="onCheck" disabled="{{busy || loading}}">{{i18n.t(ui,(loading ? '读取中…' : (!test && !canContinue && !pendingOther && !ready ? '重新加载' : '查看原测试结果')))}}</button>
       <button wx:if="{{ready && balance < cost && !blocked && !canContinue && !pendingOther}}" class="btn btn-block test-secondary test-signin" hover-class="ui-control-pressed" bindtap="onGoMine">{{i18n.t(ui,'去「我的」签到获取次数')}}</button>

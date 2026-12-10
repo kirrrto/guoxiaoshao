@@ -16,12 +16,15 @@ const view = (data = {}) => resultNextAction({ snapshot: snapshot(), account, ca
 
 test('fresh known unavailable and available observations produce different next actions', () => {
   assert.equal(view().action, 'offer');
+  assert.match(view().detail, /微信提醒需另行授权/);
   assert.match(view().label, /7 天.*¥7.00/);
   const available = view({ snapshot: snapshot([row('available')]) });
   assert.equal(available.action, 'guide');
   assert.equal(available.label, '查看下单指引');
   assert.match(available.detail, /Apple 官方渠道/);
-  assert.equal(view({ account: { ...account, membership: { active: true } } }).action, 'follow');
+  const member = view({ account: { ...account, membership: { active: true } } });
+  assert.equal(member.action, 'follow');
+  assert.equal(member.detail, '');
 });
 
 test('unknown, stale, failed, future and partially unknown results never sell missing stock', () => {

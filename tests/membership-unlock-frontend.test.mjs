@@ -37,8 +37,6 @@ test('non-member loads directly into unlock view defaulting to annual plan', () 
   assert.equal(page.data.membershipUpgradeOpen, true);
   assert.equal(page.data.purchaseMode, 'purchase');
   assert.equal(page.data.boot.memberProduct.nameText, '年卡');
-  assert.equal(page.data.boot.memberProducts.find(p => p.planId === 'member_365d').recommendedText, '推荐');
-  assert.equal(page.data.boot.memberProducts.find(p => p.planId === 'member_30d').recommendedText, '');
 });
 
 test('contextualCheckout feature flag without a target does not force annual default', () => {
@@ -90,10 +88,12 @@ test('mine WXML uses unlock stats, identity regional cell, and keeps required pu
   const wxml = fs.readFileSync(new URL('../miniprogram/pages/mine/index.wxml', import.meta.url), 'utf8');
   assert.doesNotMatch(wxml, /membershipOverviewBenefits/);
   assert.match(wxml, /class="member-unlock-stats ui-reveal"/);
-  assert.match(wxml, /class="member-pass-plan"/);
+  assert.match(wxml, /class="member-pass-title member-card-heading"[^<]*\{0\}权益/);
+  assert.doesNotMatch(wxml, /class="member-pass-plan"|member-unlock-common|membership-recommended-tag/);
   assert.match(wxml, /升级解锁/);
   assert.match(wxml, /wx:if="\{\{canUpgradeMembership\}\}"[^>]*bindtap="onOpenMembershipUpgrade"/);
   assert.match(wxml, /虚拟服务一经售出不予退款；/);
   assert.match(wxml, /不自动续费，付款确认后生效。/);
-  assert.match(wxml, /名额与续费常见问题/);
+  assert.match(wxml, /其他站点开放监测并获得微信授权后才会提醒/);
+  assert.match(wxml, /会员权益与购买规则/);
 });

@@ -1,5 +1,4 @@
 /* 到期提醒：手动填写名称、日期、提前天数与时刻。 */
-.deadline-service-state { flex: none; color: var(--text-3); font-size: var(--fs-sub); }
 .deadline-feedback { margin-bottom: var(--sp-12); color: var(--green-text); font-size: var(--fs-sub); }
 .deadline-add.btn { margin-bottom: var(--sp-8); }
 

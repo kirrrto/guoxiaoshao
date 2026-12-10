@@ -68,13 +68,13 @@ test('both page templates bind the visible top-up button directly and expose syn
 test('mine emphasizes top-up only for actionable low balances and treats sold-out as optional', () => {
   const s = setup();
   const cases = [
-    [boot(), false, '到货授权充足'],
-    [boot(undefined, true, balances(5, 0)), false, '到货授权充足'],
+    [boot(), false, ''],
+    [boot(undefined, true, balances(5, 0)), false, ''],
     [boot(undefined, true, { RESTOCK: { credits: 5 }, SOLDOUT: { credits: 0, accepted: 2 } }), true, '断货暂无次数'],
     [boot(undefined, true, { RESTOCK: { credits: 0 }, SOLDOUT: { credits: 0, accepted: 2 } }), true, '到货、断货暂无次数'],
     [boot(undefined, true, { RESTOCK: { credits: 1 }, SOLDOUT: { credits: 0, accepted: 2 } }), true, '到货次数较少，断货暂无次数'],
     [boot(undefined, true, { RESTOCK: { credits: 5 }, SOLDOUT: { credits: 0, needsReauthorization: true } }), true, '断货暂无次数'],
-    [boot(undefined, true, { RESTOCK: { credits: 5 }, SOLDOUT: { credits: 0, accepted: 2, lastResult: 'reject' } }), false, '到货授权充足'],
+    [boot(undefined, true, { RESTOCK: { credits: 5 }, SOLDOUT: { credits: 0, accepted: 2, lastResult: 'reject' } }), false, ''],
     [boot(undefined, true, balances(5, 1)), true, '断货次数较少'],
     [boot(undefined, true, balances(2, 0)), true, '到货次数较少'],
     [boot(undefined, true, balances(0, 3)), true, '到货暂无次数'],
@@ -83,7 +83,7 @@ test('mine emphasizes top-up only for actionable low balances and treats sold-ou
     [{ ...boot(), collector: null }, false, '后台状态待确认'],
     [{ ...boot(), collector: { state: 'running', observationStale: true },
       notifications: { ...boot().notifications, senderReady: true, deliveryReady: false } }, false, '后台状态待确认'],
-    [boot(undefined, false), false, '会员可开启持续提醒'],
+    [boot(undefined, false), false, ''],
   ];
   for (const [snapshot, emphasized, label] of cases) {
     s.changeAccount(snapshot);

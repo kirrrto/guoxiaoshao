@@ -16,7 +16,7 @@
 .deadline-home-title { color: var(--text); font-size: var(--fs-headline); font-weight: 600; line-height: var(--lh-snug); }
 .deadline-next-time, .deadline-home-state, .deadline-home-empty, .deadline-record-only, .deadline-home-error { color: var(--text-2); font-size: var(--fs-sub); line-height: var(--lh-snug); }
 .deadline-home-empty, .deadline-record-only, .deadline-home-error { padding: var(--sp-12) 0; }
-.deadline-home-row + .deadline-record-only, .deadline-home-empty + .deadline-record-only { padding-top: 0; }
+.deadline-home-row + .deadline-record-only { padding-top: 0; }
 .deadline-home-state--ok { color: var(--green-text); }
 .deadline-home-state--warn { color: var(--warn); }
 .deadline-home-state--bad { color: var(--bad); }
@@ -24,8 +24,6 @@
 .deadline-home-error > text { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
 
 /* ── 苹果库存：分区标题与同步状态 ─────────────────────── */
-.inventory-heading-copy { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-8); min-width: 0; }
-.inventory-allowance { color: var(--text-3); font-size: var(--fs-sub); }
 .follow-sync-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-4) var(--sp-12); margin-bottom: var(--sp-8); color: var(--text-2); font-size: var(--fs-caption); }
 .follow-sync-copy { display: flex; align-items: center; gap: var(--sp-8); min-width: 0; }
 .follow-sync-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }

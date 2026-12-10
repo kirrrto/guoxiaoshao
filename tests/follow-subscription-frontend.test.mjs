@@ -200,6 +200,8 @@ test('the free empty inventory offers membership once and keeps reminder details
   assert.doesNotMatch(compact[2], /onViewMembership|onReadinessAction/);
   const empty = template.match(/class="card follow-empty">([\s\S]*?)<\/button>\s*<\/view>/)[1];
   assert.match(empty, /bindtap="onViewMembership"/);
+  assert.match(empty, /了解会员关注服务/);
+  assert.doesNotMatch(empty, /免费用户可按次查询/);
   assert.match(empty, /bindtap="openMarkets"/);
   const data = { ...page.data, readiness: { code: 'membership', action: 'membership' },
     boot: { member: false }, followsLoaded: true, follows: [], otherMarketCount: 0 };

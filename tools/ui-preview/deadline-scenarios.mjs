@@ -101,7 +101,8 @@ export function v350TextExpectations({ fixture, pageName }) {
     expected.push('苹果库存', '查询库存');
     forbidden.push('免费试用', '下一次计划提醒', '按北京时间安排；微信受理不代表实际收到。', '已安排提醒');
   } else {
-    expected.push(fixture.loading ? '读取中' : fixture.error ? '暂不可用' : fixture.enabled ? '免费试用' : '仅保存事项');
+    if (fixture.editor && fixture.enabled && !fixture.loading && !fixture.error) expected.push('免费试用', '保存后需微信授权一次提醒');
+    else forbidden.push('免费试用');
   }
   if (fixture.loading) expected.push('正在读取到期事项');
   else if (fixture.error) expected.push(fixture.errorCode === 'unknown_action' ? '到期事项尚未开放，请稍后再试。' : '模拟错误：到期事项暂未读取成功', pageName === 'follow' ? '重试' : '重新读取');
@@ -109,7 +110,10 @@ export function v350TextExpectations({ fixture, pageName }) {
   else if (fixture.empty) expected.push(summary ? '添加事项' : '还没有到期事项');
   else {
     expected.push(fixture.items?.[0]?.title || (fixture.long ? '家庭共享视频会员续费与跨设备权益确认提醒ABCDEFGHIJK' : fixture.statuses && summary ? '视频会员续费' : '周末优惠券'));
-    if (fixture.status === 'scheduled') expected.push(summary ? '09:00' : '已安排提醒');
+    if (fixture.status === 'scheduled') {
+      expected.push(summary ? '09:00' : '已安排提醒');
+      forbidden.push('按北京时间安排；微信受理不代表实际收到。');
+    }
     if (fixture.items?.length > 3) expected.push('全部 4 项');
     if (fixture.status === 'failed') expected.push('提醒发送失败');
     if (fixture.status === 'awaiting_authorization') expected.push(fixture.overdue ? '提醒时间已过' : '待授权微信提醒');
@@ -122,7 +126,12 @@ export function v350TextExpectations({ fixture, pageName }) {
   if (fixture.overdue) forbidden.push('允许一次微信提醒');
   if (fixture.appleError) expected.push('后台记录暂未更新', '管理');
   if (fixture.loading || fixture.error) forbidden.push('添加到期事项', '管理到期事项', '免费试用', '仅保存事项', '保存事项');
-  else if (!fixture.enabled) { expected.push(summary ? '当前仅保存事项，不会发送微信通知。' : '微信到期提醒尚未开启'); forbidden.push('免费试用'); }
+  else if (!fixture.enabled) {
+    if (!summary) expected.push('微信到期提醒尚未开启');
+    else if (fixture.empty) forbidden.push('当前仅保存事项，不会发送微信通知。');
+    else expected.push('当前仅保存事项，不会发送微信通知。');
+    forbidden.push('免费试用');
+  }
   if (fixture.status !== 'scheduled') forbidden.push('下一次计划提醒');
   return { expected, forbidden };
 }

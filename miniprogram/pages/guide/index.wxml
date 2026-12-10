@@ -3,7 +3,7 @@
 <view class="page guide-page">
   <view class="page-heading brand-page-heading"><image class="page-mark brand-page-logo" src="/images/brand/logo-mint-144.png" mode="aspectFit" aria-hidden="true" /><view class="page-title">{{i18n.t(ui,'选购与取货攻略')}}</view></view>
 
-  <view wx:if="{{targetSummary}}" class="card guide-target"><view class="card-title guide-section-title">{{i18n.t(ui,(targetSummary.title))}}</view><view class="small text-2">{{i18n.t(ui,(targetSummary.stores))}}</view><view class="tiny muted mt">{{i18n.t(ui,'请在 Apple 官方渠道核对同一配置和门店；本页不会查询或锁定库存。')}}</view></view>
+  <view wx:if="{{targetSummary}}" class="card guide-target"><view class="card-title guide-section-title">{{i18n.t(ui,(targetSummary.title))}}</view><view class="small text-2">{{i18n.t(ui,(targetSummary.stores))}}</view></view>
   <view wx:if="{{focusedFaq}}" class="card guide-focused-help">
     <view class="card-title guide-section-title">{{i18n.t(ui,(focusedFaq.title))}}</view><view class="guide-answer">{{i18n.t(ui,(focusedFaq.text))}}</view>
     <block wx:if="{{allowanceFaq}}"><view class="card-title guide-section-title mt">{{i18n.t(ui,(allowanceFaq.title))}}</view><view class="guide-answer">{{i18n.t(ui,(allowanceFaq.text))}}</view></block>
@@ -22,7 +22,7 @@
     <view class="guide-stepper" aria-label="{{i18n.t(ui,'选购阶段')}}">
       <button wx:for="{{stages}}" wx:key="id" class="guide-stepper-item {{stageId === item.id ? 'guide-stepper-item--on' : ''}}" hover-class="guide-stepper-pressed" aria-pressed="{{stageId === item.id}}" data-id="{{item.id}}" bindtap="onSelectStage"><text class="guide-stepper-dot">{{i18n.t(ui,(index + 1))}}</text><text class="guide-stepper-label">{{i18n.t(ui,(item.label))}}</text></button>
     </view>
-    <view class="guide-stage-copy"><view class="guide-stage-title">{{i18n.t(ui,(stage.title))}}</view><view class="guide-step-text">{{i18n.t(ui,(stage.note))}}</view></view>
+    <view class="guide-stage-copy"><view class="guide-stage-title">{{i18n.t(ui,(stage.title))}}</view><view wx:if="{{stage.scopeNote}}" class="guide-step-text">{{i18n.t(ui,(stage.scopeNote))}}</view></view>
     <view wx:for="{{stage.steps}}" wx:key="title" class="guide-step"><view class="guide-step-number">{{i18n.t(ui,(index + 1))}}</view><view class="guide-step-copy"><view class="guide-step-title">{{i18n.t(ui,(item.title))}}</view><view class="guide-step-text">{{i18n.t(ui,(item.text))}}</view></view></view>
     <block wx:if="{{stage.pickupSteps}}">
       <view class="guide-stage-title guide-pickup-title">{{i18n.t(ui,'下单后如何取货')}}</view>

@@ -4,8 +4,8 @@ const CATEGORIES = [
 ];
 const STATUS = {
   not_enabled: ['仅保存，微信提醒未开启', '到期前请主动查看，当前不会发送微信通知。', 'muted'],
-  awaiting_authorization: ['待授权微信提醒', '允许一次微信提醒后，才会安排发送。', 'warn'],
-  scheduled: ['已安排提醒', '按北京时间安排；微信受理不代表实际收到。', 'ok'],
+  awaiting_authorization: ['待授权微信提醒', '', 'warn'],
+  scheduled: ['已安排提醒', '', 'ok'],
   sending: ['正在确认发送', '请稍后刷新查看结果。', 'muted'],
   accepted: ['微信已受理', '请到微信「服务通知」查收；受理不代表已送达。', 'ok'],
   failed: ['提醒发送失败', '本次未成功发送，请主动处理到期事项。', 'bad'],

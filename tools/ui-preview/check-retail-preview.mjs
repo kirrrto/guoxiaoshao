@@ -62,14 +62,15 @@ try {
             const moving = reducedMotion === 'no-preference';
             checks.fits = document.documentElement.scrollWidth <= innerWidth + 1;
             if (name === 'query-v350-query-first') {
-              checks.textOnlyIntro = !find('.selection-card img') && Boolean(find('.pickup-intro-title')?.textContent.trim());
-              checks.quotaBeforeAction = Boolean(find('.pickup-quota')?.textContent.trim()) &&
-                before('.pickup-intro-title', '.pickup-quota') && before('.pickup-quota', '.selection-empty button');
+              const title = find('.pickup-intro-title')?.textContent.trim();
+              checks.textOnlyIntro = Boolean(title) && !find('.selection-card img') && find('.pickup-intro')?.innerText.trim() === title;
+              checks.noPrematureQuota = !find('.pickup-quota') && before('.pickup-intro-title', '.selection-empty button');
               checks.firstAction = target('.selection-empty button') && before('.selection-empty button', '.query-guide-entry');
               checks.aboveTab = before('.selection-empty button', '.preview-native-tabbar');
             } else if (name === 'query-v350-mac-studio-summary') {
               checks.productImage = Boolean(find('.selection-summary-image')?.naturalWidth && !find('.pickup-intro-image'));
               checks.edit = target('.selection-summary-change');
+              checks.quotaBeforeQuery = Boolean(find('.pickup-quota')?.textContent.trim()) && before('.pickup-quota', '.query-submit');
             } else if (name.startsWith('follow-')) {
               const scheduled = name.endsWith('-scheduled');
               checks.action = scheduled ? target('.deadline-home-manage') : target('.deadline-home-action');

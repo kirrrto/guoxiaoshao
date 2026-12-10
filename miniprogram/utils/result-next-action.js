@@ -19,10 +19,10 @@ function resultNextAction({ snapshot, account, collector, catalog, now = Date.no
     title: product && product.targetType === 'apple_cto' ? '官网定制款不支持店内取货' : '此配置暂未开放查询',
     detail: product && product.targetType === 'apple_cto' ? '定制款仅作配置参考，请选择可查询的标准配置。' : '商品信息或取货服务尚待确认，可先查看新品准备信息。',
     label: '重新选择配置' };
-  if (!account || !account.membership) return { ...base, action: 'account', title: '正在确认账户权限', detail: '账户连接后可继续查看当前配置。', label: '重试账户连接' };
+  if (!account || !account.membership) return { ...base, action: 'account', title: '正在确认账户权限', detail: '', label: '重试账户连接' };
   if (snapshot.latestRestricted || rows.some(row => row.restricted)) return { ...base, action: 'account', title: '此结果的访问权限待确认', detail: '刷新账户权限后重新查询，不展示受限的旧观测。', label: '重试账户连接' };
   if (!canOfferLiveChoices(product, account, now)) return { ...base, action: 'offer', title: '此配置实时查询需会员',
-    detail: '可改选其他配置，或查看本配置的会员权益。', label: '查看此配置会员权益' };
+    detail: '', label: '查看此配置会员权益' };
   const known = rows.filter(row => fmt.stockObservation(row, now).observationState === 'fresh');
   const available = known.filter(row => row.status === 'available');
   const partial = known.length < rows.length;
@@ -39,7 +39,7 @@ function resultNextAction({ snapshot, account, collector, catalog, now = Date.no
   const price = Number.isSafeInteger(productOffer.priceFen) && productOffer.priceFen > 0 && Number.isInteger(productOffer.days) && productOffer.days > 0
     ? `${productOffer.days} 天会员 · ${fmt.fen(productOffer.priceFen)}` : '';
   return { ...base, ...counts, action: member ? 'follow' : 'offer', tone: 'waiting', title: '暂时没有可取货观测',
-    detail: member ? '为此配置保存关注，后台继续留意变化。' : '不想反复查？会员可持续关注此配置，微信提醒需另行授权。',
+    detail: member ? '' : '会员可关注此配置。微信提醒需另行授权。',
     label: member ? '关注此配置' : price ? `了解${price}` : '查看此配置会员权益' };
 }
 

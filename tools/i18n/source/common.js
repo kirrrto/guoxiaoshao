@@ -1,4 +1,9 @@
 module.exports = {
+  '其他站点开放监测并获得微信授权后才会提醒。': 'Regional alerts require active monitoring and your WeChat permission.',
+  '会员权益与购买规则': 'Membership benefits and purchase terms',
+  '页面文案精简': 'Simpler page text',
+  '删去了页面标题旁和卡片内重复的说明。': 'Removed repeated explanations beside headings and in cards.',
+  '选好配置和门店后，可在查询按钮旁查看次数。': 'After choosing a product and stores, see your credits next to the search button.',
   '更新果小哨图标，从「小哨」可以直接查看会员套餐。': 'A refreshed whistle icon and direct access to membership plans from My Watches.',
   '选择门店': 'Choose stores',
   '选门店与签到更方便': 'Easier store selection and check-in',

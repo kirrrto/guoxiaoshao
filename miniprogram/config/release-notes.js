@@ -8,6 +8,15 @@
 // Keep technical details and complete acceptance records in release documents.
 const RELEASE_NOTES = [
   {
+    version: '4.0.9',
+    title: '页面文案精简',
+    dateText: '版本记录 · 2026-12-10',
+    highlights: [
+      '删去了页面标题旁和卡片内重复的说明。',
+      '选好配置和门店后，可在查询按钮旁查看次数。',
+    ],
+  },
+  {
     version: '4.0.8',
     title: '选门店与签到更方便',
     dateText: '版本记录 · 2026-12-10',

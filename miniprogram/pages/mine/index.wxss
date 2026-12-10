@@ -31,9 +31,7 @@
   color: var(--pass-text);
 }
 .member-pass-watermark { position: absolute; right: -30px; bottom: -38px; width: 164px; height: 164px; opacity: 0.12; }
-.member-pass-heading { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-12); }
 .member-pass-title { position: relative; font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); }
-.member-pass-plan { position: relative; flex: none; color: var(--pass-gold); font-size: var(--fs-sub); font-weight: 600; }
 .member-unlock-stats {
   position: relative;
   display: flex;
@@ -49,7 +47,6 @@
 .member-unlock-value { font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); }
 .member-unlock-value--muted { color: var(--pass-text-2); }
 .member-unlock-unit { color: var(--pass-text-2); font-size: var(--fs-sub); font-weight: 400; }
-.member-unlock-common { position: relative; margin-top: var(--sp-16); color: var(--pass-text-2); font-size: var(--fs-sub); line-height: var(--lh-snug); }
 
 .member-overview { position: relative; display: flex; flex-direction: column; gap: var(--sp-4); }
 .member-renewal { display: flex; align-items: baseline; gap: var(--sp-4); font-size: var(--fs-sub); font-weight: 400; line-height: var(--lh-tight); }
@@ -139,7 +136,6 @@
 .membership-package-duration, .membership-package-benefit { color: var(--text-2); font-size: var(--fs-sub); }
 .checkout-plan-summary { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0 0 var(--sp-12); color: var(--text-2); font-size: var(--fs-sub); }
 .checkout-plan-summary .bold { margin-bottom: var(--sp-2); color: var(--text); font-size: var(--fs-body); }
-.membership-recommended-tag { padding: 0 var(--sp-8); border-radius: var(--radius-pill); background: var(--green-soft); color: var(--green-text); font-size: var(--fs-caption); font-weight: 600; line-height: var(--lh-normal); }
 .membership-package-pricing { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); min-width: 0; }
 .membership-package-price { font-size: var(--fs-headline); font-weight: 600; white-space: nowrap; }
 .membership-package-price-note { display: flex; align-items: baseline; gap: var(--sp-8); color: var(--text-3); font-size: var(--fs-caption); white-space: nowrap; }
@@ -160,7 +156,6 @@
 .checkout-target-title { font-size: var(--fs-headline); font-weight: 600; line-height: var(--lh-snug); overflow-wrap: anywhere; }
 .checkout-stores { margin-top: var(--sp-2); color: var(--text-2); font-size: var(--fs-sub); overflow-wrap: anywhere; }
 .checkout-problem { margin-top: var(--sp-8); }
-.checkout-core-benefits { margin: 0 var(--sp-4) var(--sp-12); color: var(--text-2); font-size: var(--fs-sub); }
 .checkout-secondary.btn { margin-top: var(--sp-4); }
 .checkout-feedback-card.card { margin: var(--sp-8) 0 0; }
 .checkout-feedback { display: flex; flex-wrap: wrap; gap: var(--sp-8); padding-bottom: var(--sp-12); }

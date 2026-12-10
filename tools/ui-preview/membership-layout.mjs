@@ -74,9 +74,8 @@ export function inspectMembershipLayout(expected = null) {
       if (expected.selectedOffer.isOfferPass) {
         const offerPass = membership?.querySelector('.member-vip-offer');
         const title = offerPass?.querySelector('.member-pass-title')?.textContent.trim();
-        const planName = offerPass?.querySelector('.member-pass-plan')?.textContent.trim();
         const stats = [...(offerPass?.querySelectorAll('.member-unlock-stat') || [])];
-        if (title !== expected.selectedOffer.title || planName !== expected.selectedOffer.planName
+        if (title !== expected.selectedOffer.title
           || stats.length !== 3 || stats.some(item => !visible(item))
           || JSON.stringify(stats.map(item => item.textContent.replace(/\s+/g, ' ').trim())) !== JSON.stringify(expected.selectedOffer.stats)) {
           errors.push('The unlock pass must show the selected plan title and its three benefit stats');
@@ -142,11 +141,10 @@ export function inspectMembershipLayout(expected = null) {
         if (membership.classList.contains('membership-annual') !== (expected.currentPlanId === 'member_365d')) errors.push('The annual accent must follow the current plan');
       } else {
         if (!visible(pass.querySelector('.member-pass-title'))) errors.push('The offer pass is missing its title');
-        if (!visible(pass.querySelector('.member-pass-plan'))) errors.push('The offer pass is missing its selected plan badge');
         if (pass.querySelectorAll('.member-unlock-stat').length !== 3) errors.push('The offer pass must display three benefit stats');
-        if (!visible(pass.querySelector('.member-unlock-common'))) errors.push('The offer pass is missing its common benefits line');
+        if (pass.querySelector('.member-pass-plan, .member-unlock-common')) errors.push('The offer pass repeats the plan name or general rules next to the selected benefits');
       }
-      for (const text of pass.querySelectorAll('.member-pass-title, .member-pass-plan, .member-unlock-label, .member-unlock-value, .member-unlock-common, .member-renewal, .member-validity, .member-delivery-cell, .member-enhanced')) {
+      for (const text of pass.querySelectorAll('.member-pass-title, .member-unlock-label, .member-unlock-value, .member-renewal, .member-validity, .member-delivery-cell, .member-enhanced')) {
         if (visible(text) && (bounds(text).x < bounds(pass).x - 1.5 || bounds(text).right > bounds(pass).right + 1.5)) errors.push('Pass text exceeds the pass');
       }
     }

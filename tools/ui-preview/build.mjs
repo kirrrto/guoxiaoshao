@@ -1044,6 +1044,9 @@ for (const scenario of scenarios) {
     if (v350Text) forbiddenText.push(...v350Text.forbidden);
     const v343Text = v343Preview ? v343TextExpectations({ fixture: v343Fixture, pageName, product: p }) : null;
     if (v343Text) forbiddenText.push(...v343Text.forbidden);
+    if (marketsPreview && !page.data.receipt && page.data.enabled && !page.data.queryError && !page.data.busyHere && !page.data.billingText) {
+      forbiddenText.push(page.data.c.results);
+    }
     if (stockPreview) forbiddenText.push('观测已过期，当前库存待新观测确认。', '上次有效结果：', '到货提醒已就绪', '查最新库存', ...(!stockScenarios[scenario].expanded ? ['单独查询库存'] : []));
     if (sheetPreview) forbiddenText.push('确认此配置', '配置待确认', '请确认下方配置后保存');
     if (v2Preview) {
@@ -1072,7 +1075,7 @@ for (const scenario of scenarios) {
         if (scenario === 'v2-paid-unconfigured' && page.data.activation?.action !== 'continue') throw Error('Paid member fixture must require an explicit setup action');
         if (page.data.activation?.action === 'tasks') throw Error('Completed setup must leave the follow task list visible without a duplicate activation card');
         if (scenario === 'v2-member' && page.data.readiness?.code !== 'low_credit') throw Error('Member fixture must retain the sold-out low-credit warning');
-        expectedV2Text = ['关注配置', ...({
+        expectedV2Text = ['苹果库存', ...({
           'v2-free': ['暂无库存关注'], 'v2-member': ['断货提醒只剩 2 次', '补充提醒次数'],
           'v2-unknown': ['库存待确认'], 'v2-stale': ['库存待确认'], 'v2-restricted': ['库存暂不可见'],
           'v2-service-down': ['后台状态已过期'], 'v2-paid-unconfigured': ['会员已生效，继续设置关注'],
@@ -1181,7 +1184,7 @@ for (const scenario of scenarios) {
           'alternatives-city-beijing': ['北京', '合肥万象城', '已选门店 · 可跨城市选择', '所选门店不在近期记录范围'],
         }[scenario],
       ] : notificationTestPreview ? ['体验微信提醒', '体验说明', '【测试】非真实放货', page.data.returnLabel, ...(page.data.test || page.data.error || !page.data.ready || page.data.canContinue || page.data.pendingOther ? [page.data.loading ? '读取中' : scenario === 'notification-test-error' ? '重新加载' : '查看原测试结果'] : []), ...{
-        'notification-test-ready': ['授权并发送测试 · 1 次', '每条消耗1次查询／体验次数', '可用 2 次', '会员同样消耗 1 次额度'],
+        'notification-test-ready': ['授权并发送测试 · 1 次', '每条消耗1次查询／体验次数', '可用 2 次', '允许微信授权后'],
         'notification-test-no-quota': ['可用 0 次', '去「我的」签到获取次数'],
         'notification-test-accepted': ['上次测试', '结果记录于 2026-09-16 00:01:00（北京时间）', '微信已受理', '受理不代表已送达', '我收到了', '暂时没收到'],
         'notification-test-uncertain': ['结果尚未确认', '本次暂不退次数，也不会重复发送', '我收到了', '暂时没收到'],
@@ -1229,7 +1232,7 @@ for (const scenario of scenarios) {
         'monitor-dual-storage-error': ['授权暂存在本次运行', '重试同步'],
       }[scenario]] : paymentPreview ? ['兑换码开通', ...(page.data.paymentPendingId ? ['继续处理原订单', '查询支付结果', '继续支付这笔订单', '放弃这笔订单'] : page.data.membershipUpgradeOpen ? page.data.displayMemberProducts.flatMap(item => [item.nameText, item.priceText, ...(item.standardPriceText ? [item.standardPriceText] : [])]) : page.data.showPurchaseShop ? [page.data.membership.active ? '延长会员' : '立即开通'] : ['会员购买暂不可用，现有会员权益不受影响。']), ...{
         'payment-ready': ['立即开通', '付款确认后生效', '一经售出不予退款', '不自动续费'], 'payment-renew': ['延长会员', '确认续费', '在原到期时间后增加 7 天'],
-        'payment-blocked': ['果小哨会员'], 'payment-old-ios': ['果小哨会员'],
+        'payment-blocked': [page.data.boot.memberProduct.nameText + '权益'], 'payment-old-ios': [page.data.boot.memberProduct.nameText + '权益'],
         'payment-pending': ['支付正在确认中', '查询支付结果'], 'payment-cancelled': ['已取消本次支付', '请查询订单状态', '查询支付结果'],
         'payment-error': ['支付结果暂未确认', '查询支付结果'], 'payment-fulfilled': ['支付已确认，会员已开通', '已开通'],
         'payment-partial-refund': ['订单已部分退款', '部分退款', '已退款 ¥3.50'],
@@ -1257,7 +1260,7 @@ for (const scenario of scenarios) {
         ...(stockScenarios[scenario].authorizationPending ? ['待同步 +1', '重试同步', '网络较慢，授权记录尚未同步。'] : member ? ['微信提醒授权已备好'] : []),
       ] : scenario === 'loading' ? [{ query: '正在加载商品目录', follow: '正在读取你的关注', history: '正在加载商品目录', mine: '正在读取账户信息' }[pageName]]
         : scenario === 'error' ? [pageName === 'admin' ? '模拟错误：网络连接中断' : '模拟错误：云环境连接超时', '暂时没有连上', '重试']
-        : pageName === 'mine' ? [member ? (page.data.membership.planLabel !== '会员' ? page.data.membership.planLabel : '会员已开通') : expired ? '会员已到期' : '免费用户', ...(member || page.data.paymentPendingId ? [] : ['果小哨会员']), ...(page.data.paymentPendingId ? [] : page.data.showPurchaseShop ? page.data.membership.active ? ['延长会员', ...(page.data.canUpgradeMembership ? ['升级套餐'] : [])] : ['立即开通'] : ['会员购买暂不可用，现有会员权益不受影响。']), '提醒记录', ...(reminderPreview && reminderRecords.length ? ['删除记录', scenario === 'reminder-clearing' ? '清空中' : '清空'] : [])]
+        : pageName === 'mine' ? [member ? (page.data.membership.planLabel !== '会员' ? page.data.membership.planLabel : '会员已开通') : expired ? '会员已到期' : '免费用户', ...(member || page.data.paymentPendingId ? [] : [page.data.boot.memberProduct.nameText + '权益']), ...(page.data.paymentPendingId ? [] : page.data.showPurchaseShop ? page.data.membership.active ? ['延长会员', ...(page.data.canUpgradeMembership ? ['升级套餐'] : [])] : ['立即开通'] : ['会员购买暂不可用，现有会员权益不受影响。']), '提醒记录', ...(reminderPreview && reminderRecords.length ? ['删除记录', scenario === 'reminder-clearing' ? '清空中' : '清空'] : [])]
         : pageName === 'follow' && follows.length ? [p.title, '2 家门店', ...(page.data.follows.some(follow => follow.detailsExpanded) ? [stores[0].name, '收起详情', '调整', '删除关注'] : ['详情与管理']), ...(sheetPreview ? ['调整关注', '选商品', '选门店', '已选 2 家门店', p.title + ' · 2 家门店', scenario === 'sheet-saving' ? '正在保存' : '保存关注'] : [])]
         : pageName === 'follow' ? ['暂无库存关注']
         : desktopPreview && pageName === 'query' && scenario === 'free' ? ['想查哪一款？', '选择配置与门店']
@@ -1326,8 +1329,7 @@ for (const scenario of scenarios) {
           ? (!page.data.membership.active && (!page.data.contextualCheckout || !page.data.checkoutTarget)
             ? {
                 isOfferPass: true,
-                title: '果小哨会员',
-                planName: page.data.boot.memberProduct.nameText,
+                title: page.data.boot.memberProduct.nameText + '权益',
                 stats: [
                   `关注配置 ${page.data.boot.memberProduct.limitConfigs} 个`,
                   `每配置门店 ${page.data.boot.memberProduct.limitStores} 家`,

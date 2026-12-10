@@ -74,6 +74,25 @@ test('release pages cover every known version once in newest-first order without
   assert.equal(rt.calls.length, 0);
 });
 
+test('release headings show the date alone for routine records and keep candidate status labels', () => {
+  const rt = runtime(), mine = rt.instance('pages/mine/index.js');
+  const { RELEASE_NOTES } = rt.load('config/release-notes.js');
+  const originalDates = new Map(RELEASE_NOTES.map(note => [note.version, note.dateText]));
+  mine.onToggleReleaseNotes();
+  const kinds = new Set();
+  for (let page = 1; page <= mine.data.releaseNotesPageCount; page++) {
+    for (const note of mine.data.visibleReleaseNotes) {
+      const raw = originalDates.get(note.version);
+      const [kind, date] = raw.split(' · ');
+      kinds.add(kind);
+      assert.equal(note.dateText, ['版本记录', '更新记录'].includes(kind) ? date : raw);
+    }
+    mine.onNextReleaseNotes();
+  }
+  for (const kind of ['版本记录', '更新记录', '发布候选', '本地候选']) assert.ok(kinds.has(kind));
+  assert.deepEqual(new Map(RELEASE_NOTES.map(note => [note.version, note.dateText])), originalDates);
+});
+
 test('closing and reopening release notes resets the first page without changing payment or settings', () => {
   const rt = runtime(), mine = rt.instance('pages/mine/index.js');
   mine.setData({ paymentPendingId: 'existing-payment', paymentBusy: true,

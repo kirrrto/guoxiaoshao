@@ -11,7 +11,7 @@ const orderingStage = guide.stages.find(stage => stage.id === 'notice');
 const pickupOrderingStage = {
   ...orderingStage,
   title: '核对配置，前往官方下单',
-  note: '适用于 Apple 中国大陆官方商店；门店可取货情况以结账页面为准。',
+  scopeNote: '适用于 Apple 中国大陆官方商店；门店可取货情况以结账页面为准。',
   steps: [{ title: '核对配置、门店与观测时间', text: '选择与查询结果相同的型号、容量和颜色，并确认目标门店。供应可能已变化，果小哨不会锁定库存。' }, ...orderingStage.steps.slice(1)],
   pickupSteps: guide.stages.find(stage => stage.id === 'pickup').steps,
 };

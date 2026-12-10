@@ -61,6 +61,7 @@ export function inspectNotificationLayout(expected = null) {
   if (expected.loading || !expected.ready || needsCredit) {
     if (starts.some(element => !element.disabled)) errors.push('Fresh send is enabled while unavailable or without quota');
   }
+  if (visible(root.querySelector('.test-progress')) !== Boolean(expected.status && !expected.needsStatusCheck)) errors.push('Progress should appear only for an identified test result');
   if (!expected.ready && root.querySelector('.test-cost')) errors.push('Unconfirmed account balance or fee is visible');
   const expectFeedback = ['accepted', 'uncertain'].includes(expected.status);
   if (expectFeedback && starts.some(element => element.classList.contains('test-primary'))) errors.push('Fresh retest incorrectly competes with the result as a primary action');

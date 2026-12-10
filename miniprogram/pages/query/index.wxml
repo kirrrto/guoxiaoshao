@@ -54,7 +54,6 @@
           <button class="ui-action ui-action--plain selection-summary-change" hover-class="ui-control-pressed" bindtap="onEditSelection"><text class="ui-action-label">{{i18n.t(ui,'修改')}}</text><text class="ui-chevron" aria-hidden="true"></text></button>
         </view>
       </view>
-      <text class="pickup-quota" aria-live="polite">{{i18n.t(ui,(!accountReady ? '账户连接中' : (boot.isTester ? '库存查询不扣次数' : boot.member ? '会员查询不扣次' : '剩余 ' + boot.balance + ' 次查询')))}}</text>
       <view wx:if="{{!selectionSummary}}" class="selection-empty">
         <button class="btn btn-primary btn-block" hover-class="btn-primary-pressed" bindtap="onEditSelection">{{i18n.t(ui,'选择配置与门店')}}</button>
       </view>
@@ -69,6 +68,7 @@
       </view>
 
       <view wx:if="{{queryFailureMessage || restriction}}" class="banner banner-warn mt" aria-role="alert">{{i18n.t(ui,(queryFailureMessage || restriction))}}</view>
+      <text wx:if="{{selectionCanCollapse && accountReady && !selectionRestricted}}" class="pickup-quota" aria-live="polite">{{i18n.t(ui,(boot.isTester ? '库存查询不扣次数' : boot.member ? '会员查询不扣次' : '剩余 ' + boot.balance + ' 次查询'))}}</text>
       <view wx:if="{{selectionRestricted}}" class="banner banner-info mt">{{i18n.t(ui,'此配置的实时库存仅向会员开放。')}}</view>
       <button wx:if="{{selectionRestricted}}" class="btn btn-primary btn-block mt" disabled="{{!accountReady || !selectionCanCollapse}}" bindtap="onFollowSelection">{{i18n.t(ui,'查看此配置会员权益')}}</button>
       <button wx:elif="{{restrictionReason === 'new_product_restricted'}}" class="btn btn-primary btn-block mt" bindtap="onEditSelection">{{i18n.t(ui,'改查其他配置')}}</button>
@@ -137,7 +137,7 @@
       </block>
       <view wx:if="{{nextAction}}" class="result-next-action result-next-action--{{nextAction.tone}}" aria-live="polite">
         <view class="journey-title">{{i18n.t(ui,(nextAction.title))}}</view>
-        <view class="result-next-detail">{{i18n.t(ui,(nextAction.detail))}}</view>
+        <view wx:if="{{nextAction.detail}}" class="result-next-detail">{{i18n.t(ui,(nextAction.detail))}}</view>
         <button class="btn btn-primary btn-block mt" hover-class="btn-primary-pressed" disabled="{{querying || signing || sheetVisible || !accountReady}}" bindtap="onNextAction">{{i18n.t(ui,(nextAction.label))}}</button>
       </view>
       <button wx:if="{{!liveResultRestricted && evidenceCard}}" class="ui-disclosure" hover-class="ui-control-pressed" bindtap="onToggleEvidence" aria-expanded="{{evidenceExpanded}}"><text class="ui-disclosure-label">{{i18n.t(ui,'记录详情与范围')}}</text><text class="ui-chevron {{evidenceExpanded ? 'ui-chevron--up' : 'ui-chevron--down'}}" aria-hidden="true"></text></button>

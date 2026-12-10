@@ -38,7 +38,12 @@ const RELEASE_NOTES_PAGE_COUNT = Math.max(1, Math.ceil(RELEASE_NOTES.length / RE
 
 function releaseNotesPage(page = 1) {
   const bounded = Math.min(RELEASE_NOTES_PAGE_COUNT, Math.max(1, page));
-  return { releaseNotesPage: bounded, visibleReleaseNotes: RELEASE_NOTES.slice((bounded - 1) * RELEASE_NOTES_PAGE_SIZE, bounded * RELEASE_NOTES_PAGE_SIZE) };
+  const start = (bounded - 1) * RELEASE_NOTES_PAGE_SIZE;
+  const visibleReleaseNotes = RELEASE_NOTES.slice(start, start + RELEASE_NOTES_PAGE_SIZE).map(note => ({
+    ...note,
+    dateText: (note.dateText || '').replace(/^(?:版本记录|更新记录) · (\d{4}-\d{2}-\d{2})$/, '$1'),
+  }));
+  return { releaseNotesPage: bounded, visibleReleaseNotes };
 }
 
 function presentMemberProduct(item) {
@@ -52,7 +57,6 @@ function presentMemberProduct(item) {
   const watchScope = includesOtherSites ? '其他站点可查阅' : '可关注中国大陆门店';
   return { ...item, priceText: fmt.fen(item.priceFen), standardPriceText: discounted ? fmt.fen(item.standardPriceFen) : '',
     promotionText: discounted ? '优惠价' : '',
-    recommendedText: item.planId === 'member_365d' ? '推荐' : '',
     dailyPriceText: `约 ¥${(item.priceFen / item.days / 100).toFixed(2)} / 天`,
     benefitText, includesOtherSites, limitConfigs, limitStores, siteScopeText,
     coreBenefits: [benefitText, '库存查询不扣次，含开售 30 天内新品', watchScope],
@@ -1519,8 +1523,7 @@ Page(require('../../utils/language').page('mine', {
       soldoutTitle: '库存不足提醒',
     }) : { anyBlocked: false, restockBlocked: false, blocked: [] };
     if (JSON.stringify(this.data.consent || null) !== JSON.stringify(consent)) this.setData({ consent });
-    const unavailable = !this.data.boot.member ? '会员可开启持续提醒'
-      : this.data.settings && !this.data.settings.notifyEnabled ? '提醒已关闭'
+    const unavailable = this.data.settings && !this.data.settings.notifyEnabled ? '提醒已关闭'
       : activeDnd(this.data.settings) ? '当前免打扰'
       : !subscription.templateCount ? '提醒服务待配置'
       : consent.restockBlocked ? '微信权限未开启'
@@ -1530,10 +1533,10 @@ Page(require('../../utils/language').page('mine', {
     const restockLow = subscription.credits <= LOW_CREDITS;
     const soldoutLow = subscription.soldoutChosen && !consent.soldoutBlocked && subscription.soldoutCredits <= LOW_CREDITS;
     const soldoutEmpty = soldoutLow && !subscription.soldoutCredits;
-    const status = unavailable || (!subscription.credits ? (soldoutEmpty ? '到货、断货暂无次数' : '到货暂无次数')
+    const status = !this.data.boot.member ? '' : unavailable || (!subscription.credits ? (soldoutEmpty ? '到货、断货暂无次数' : '到货暂无次数')
       : soldoutEmpty ? (restockLow ? '到货次数较少，断货暂无次数' : '断货暂无次数')
-      : restockLow ? '到货次数较少' : soldoutLow ? '断货次数较少' : '到货授权充足');
-    const reminderTopUpNeeded = !unavailable && !consent.anyBlocked && (restockLow || !!soldoutLow);
+      : restockLow ? '到货次数较少' : soldoutLow ? '断货次数较少' : '');
+    const reminderTopUpNeeded = Boolean(this.data.boot.member && !unavailable && !consent.anyBlocked && (restockLow || soldoutLow));
     if (this.data.reminderCenterStatus !== status || this.data.reminderTopUpNeeded !== reminderTopUpNeeded) {
       this.setData({ reminderCenterStatus: status, reminderTopUpNeeded });
     }
