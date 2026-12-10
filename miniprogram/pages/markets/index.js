@@ -1,5 +1,6 @@
 const language = require('../../utils/language');
 const { call } = require('../../utils/api');
+const { getRegionalCatalog } = require('../../utils/market-catalog-cache');
 const { decodeMarketCatalog } = require('../../utils/market-catalog');
 const { plausibleObservation, reasonCode } = require('../../utils/format');
 const { bootstrapNow, observationLeadMs, syncServerClock, observeServerTime, getBootstrap, currentQuotaOwner, publishQueryBalance, publishQuota, currentQuota, subscribeQuota } = require('../../utils/store');
@@ -42,9 +43,13 @@ Page(require('../../utils/language').page('markets', {
     this.scope = 0;
     this.lang = language.getLanguage();
     this.launchTarget = readMarketTarget(options);
-    this.preference = readSession(REGION_KEY).then(market => {
-      if (!this.chosenMarket && MARKETS.includes(market)) this.market = market;
-      if (!this.pageRetired) this.paint();
+    readSession(REGION_KEY).then(market => {
+      if (this.pageRetired || this.chosenMarket || this.launchTarget || !MARKETS.includes(market)) return;
+      if (!this.sites) this.market = market;
+      else if (!this.accountReady && this.sites.some(site => site.code === market) && this.market !== market) {
+        this.applySelection({ market });
+        this.paint();
+      }
     });
   },
   onShow() {
@@ -88,79 +93,76 @@ Page(require('../../utils/language').page('markets', {
     const current = () => !this.pageRetired && revision === this.revision;
     this.accountReady = false;
     this.accountError = false;
-    this.catalogError = '';
     this.loading = !this.sites;
     this.paint();
-    await Promise.all([
-      (async () => {
-        try {
-          const boot = await getBootstrap({ force: force === true || accountBoundary });
-          if (!current()) return;
-          if (!boot.identity || !boot.identity.userKey || !boot.quota || !boot.membership) throw Error('Invalid account');
-          if (this.owner !== boot.identity.userKey) {
-            this.signinToken = this.signinOutcome = null;
-            this.clearTarget();
-            this.queryToken = null;
-            this.watchToken = null;
-            this.watchConfirmation = null;
-            this.editingWatch = this.watchFeedbackId = null;
-            this.watchList = null;
-            this.watchError = '';
-            this.alert = null;
-            this.alertMissing = false;
-          }
-          this.owner = boot.identity.userKey;
-          this.boot = boot;
-          syncServerClock(boot);
-          this.accountReady = true;
-        } catch (_) {
-          if (current()) { this.accountReady = false; this.accountError = true; }
-        }
-      })(),
-      (async () => {
-        try {
-          if (force !== true && this.sites && (accountBoundary || stamp() - this.catalogAt < 60000)) return;
-          const sites = this.sites, version = sites && this.catalogVersion;
-          const payload = { format: 'compact-v1' };
-          if (version) payload.ifVersion = version;
-          let response = await call('market.catalog', payload);
-          if (!current()) return;
-          let rows;
-          if (response?.unchanged) {
-            rows = restoreMarketRows(response, sites, version);
-            if (!rows && version) {
-              response = await call('market.catalog', { format: 'compact-v1' });
-              if (!current()) return;
-            }
-          }
-          if (!rows) {
-            if (response?.unchanged) throw Error('Regional catalog version mismatch');
-            rows = catalogOptions(decodeMarketCatalog(response));
-            if (!rows.length) throw Error('Invalid market catalog');
-            this.optionCache.clear();
-          }
-          this.sites = rows;
-          this.catalogVersion = response?.version;
-          this.catalogAt = stamp();
-        } catch (error) {
-          if (!current()) return;
-          this.sites = null;
-          this.catalogVersion = null;
-          this.catalogError = error.code === 'unknown_action' ? 'unavailableVersion' : 'catalogError';
-          this.clearTarget();
-        }
-      })(),
-      this.preference,
-    ]);
+    // Start both reads together. Public selectors can be used while the private account is pending.
+    const account = getBootstrap({ force: force === true || accountBoundary }).catch(() => null);
+    if (force || this.catalogError || !this.sites || (!accountBoundary && stamp() - this.catalogAt >= 60000)) {
+      await this.readCatalog(current);
+    }
     if (!current()) return;
     this.loading = false;
     const entry = this.launchTarget;
     // A notification URL is public input. Only its authenticated receipt can establish the alert target.
     this.applySelection(entry && !entry.eid ? entry : null);
     this.paint();
-    if (!this.sites || !this.accountReady || !this.visible) return;
+    const boot = await account;
+    if (!current()) return;
+    if (!boot?.identity?.userKey || !boot.quota || !boot.membership || boot.identity.userKey !== currentQuotaOwner()) {
+      this.accountError = true;
+      this.paint();
+      return;
+    }
+    if (this.owner && this.owner !== boot.identity.userKey) {
+      this.clearTarget();
+      this.signinToken = this.signinOutcome = null;
+      this.queryToken = this.watchToken = this.watchConfirmation = null;
+      this.editingWatch = this.watchFeedbackId = this.watchList = null;
+      this.watchError = '';
+    }
+    this.owner = boot.identity.userKey;
+    this.boot = boot;
+    syncServerClock(boot);
+    this.accountReady = true;
+    if (!this.queryOpen(this.site()) && this.snapshot) this.snapshot.supersededByFailure = true;
+    this.paint();
+    if (this.catalogError || !this.sites || !this.visible) return;
+    const alertId = entry && entry === this.launchTarget && entry.eid;
     this.launchTarget = null;
-    await Promise.all([this.loadWatches(), entry && entry.eid ? this.openAlert(entry.eid) : null]);
+    await Promise.all([this.loadWatches(), alertId ? this.openAlert(alertId) : null]);
+  },
+
+  async readCatalog(current) {
+    const sites = this.sites, version = sites && this.catalogVersion;
+    const payload = { format: 'compact-v1' };
+    if (version) payload.ifVersion = version;
+    try {
+      let response = await getRegionalCatalog(call, payload);
+      if (!current()) return;
+      let rows;
+      if (response?.unchanged) {
+        rows = restoreMarketRows(response, sites, version);
+        if (!rows && version) {
+          response = await getRegionalCatalog(call, { format: 'compact-v1' }, { forceFull: true });
+          if (!current()) return;
+        }
+      }
+      if (!rows) {
+        if (response?.unchanged) throw Error('Regional catalog version mismatch');
+        rows = catalogOptions(decodeMarketCatalog(response));
+        if (!rows.length) throw Error('Invalid market catalog');
+        this.optionCache.clear();
+      }
+      this.sites = rows;
+      this.catalogVersion = response?.version;
+      this.catalogAt = stamp();
+      this.catalogError = '';
+    } catch (error) {
+      if (!current()) return;
+      this.catalogFailureRevision = this.revision;
+      this.catalogError = error?.code === 'unknown_action' ? 'unavailableVersion' : 'catalogError';
+      if (this.snapshot) this.snapshot.supersededByFailure = true;
+    }
   },
 
   async openAlert(eid) {
@@ -212,7 +214,6 @@ Page(require('../../utils/language').page('markets', {
     this.part = (matchedProduct || options.products.find(p => p.querySupported) || options.products[0])?.id || '';
     this.store = (matchedStore || site.stores[0]).storeNumber;
     if (prevKey !== this.targetKey()) this.clearTarget();
-    else if (!this.queryOpen(site) && this.snapshot) this.snapshot.supersededByFailure = true;
     if (fromLink && (!matchedProduct || !matchedStore)) this.queryError = 'invalid';
   },
   clearTarget() {
@@ -230,9 +231,9 @@ Page(require('../../utils/language').page('markets', {
   targetKey() { return [this.market, this.part, this.store].join('|'); },
   payload() { return { market: this.market, partNumber: this.selectedProduct?.partNumber || '', storeNumbers: [this.store] }; },
   isAccount(owner = this.owner) { return Boolean(owner && owner === this.owner && owner === currentQuotaOwner()); },
-  queryOpen(site, access) {
+  queryOpen(site, access, publicAccess = true) {
     if (!site) return false;
-    if (site.enabled) return true;
+    if (publicAccess && site.enabled) return true;
     if (!this.accountReady || !this.isAccount() || this.boot?.identity?.userKey !== this.owner) return false;
     const rights = access || regionalAccess(this.boot.membership, null, bootstrapNow(this.boot));
     const markets = rights.tester ? this.boot.regionalQueryPreview : rights.memberQuery && this.boot.regionalMemberQueryMarkets;
@@ -242,18 +243,24 @@ Page(require('../../utils/language').page('markets', {
   paint() {
     if (this.pageRetired) return;
     const lang = this.lang || 'zh-CN', c = COPY[lang];
-    const sites = (this.sites || []).map(site => ({
+    const regionsChanged = this.paintedSites !== this.sites || this.paintedLanguage !== lang;
+    const sites = regionsChanged && (this.sites || []).map(site => ({
       code: site.code,
       label: (lang === 'en' && (site.shortNameEn || site.nameEn)) || site.name,
       fullLabel: (lang === 'en' && site.nameEn) || site.name,
     }));
+    const labelsChanged = sites && (sites.length !== this.data.sites.length || sites.some((site, i) =>
+      site.code !== this.data.sites[i].code || site.label !== this.data.sites[i].label || site.fullLabel !== this.data.sites[i].fullLabel));
     const site = this.site();
-    const { products, stores: allStores, areas = [], byId } = site ? this.optionsFor(site, lang) : { products: [], stores: [], areas: [] };
+    const options = site && this.optionsFor(site, lang);
+    const { products = [], stores: allStores = [], areas = [], byId } = options || {};
     this.products = products;
     const currentStore = allStores.find(row => row.id === this.store) || allStores[0] || null;
     const areaIndex = areas.length > 1 && currentStore ? Math.max(0, areas.findIndex(row => row.id === currentStore.areaId)) : 0;
     const area = areas.length > 1 ? areas[areaIndex] || null : null;
-    const stores = area ? allStores.filter(row => row.areaId === area.id) : allStores;
+    const storesChanged = this.paintedOptions !== options || this.paintedArea !== area;
+    if (storesChanged) this.areaStores = area ? allStores.filter(row => row.areaId === area.id) : allStores;
+    const stores = this.areaStores || allStores;
     const storeIndex = currentStore ? Math.max(0, stores.findIndex(row => row.id === currentStore.id)) : 0;
     const product = byId?.get(this.part) || null, store = stores[storeIndex] || currentStore;
     const targetChanged = this.selectedProduct !== product || !this.activeChoices;
@@ -264,44 +271,60 @@ Page(require('../../utils/language').page('markets', {
     const quota = accountReady && (currentQuota(this.owner) || this.boot.quota);
     const now = bootstrapNow(this.boot);
     const access = regionalAccess(accountReady && this.boot.membership, product, now, site?.timeZone, store?.timeZone);
-    const queryEnabled = this.queryOpen(site, access) && product?.querySupported === true;
+    const directoryReady = Boolean(site && !this.catalogError);
+    const queryEnabled = directoryReady && this.queryOpen(site, access) && product?.querySupported === true;
     const launchRestricted = Boolean(accountReady && product?.querySupported && access.launchRestricted);
     const costText = quota && (access.tester ? c.tester : access.member ? c.member : c.cost.replace('{balance}', quota.balance));
-    const receipt = accountReady && !launchRestricted && (queryEnabled || !this.snapshot?.requiresAccountAccess)
+    const receipt = accountReady && !launchRestricted && (!this.snapshot?.requiresAccountAccess || this.queryOpen(site, access, directoryReady))
       && receiptView(this.snapshot, store, lang, now, !queryEnabled, observationLeadMs(this.boot));
     const opening = launchRestricted && localTime(access.freeQueryStartsAt, store?.timeZone);
     const launchNotice = launchRestricted ? c.launchGate + (opening ? ' ' + c.unlockAt.replace('{date}', opening.slice(0,10)) : '') : '';
-    const showSignin = Boolean(quota && !access.member && !quota.signedInToday);
+    const showSignin = Boolean(directoryReady && quota && !access.member && !quota.signedInToday);
     const outcome = this.signinOutcome;
-    const pending = site && product?.querySupported && accountReady && operation.hasPending('mq', this.payload(), this.owner);
-    const queryPassRequired = Boolean(accountReady && typeof this.boot.membership.active === 'boolean'
+    const pending = directoryReady && product?.querySupported && accountReady && operation.hasPending('mq', this.payload(), this.owner);
+    const queryPassRequired = Boolean(directoryReady && accountReady && typeof this.boot.membership.active === 'boolean'
       && product?.querySupported && site.enabled === false && site.memberQueryAvailable === true
       && !access.hasRegionalPass && !access.tester && !pending && !this.data.networkOffline);
     const busyHere = this.queryToken && this.queryToken.scope === this.scope;
-    const { w, ...watchState } = watch.view(this, site, accountReady, access.canWatch);
-    const copy = this.data.w && lang === this.data.lang ? {} : { c, w, lang };
-    this.setData({
-      ...copy, sites, market: this.market || '', areas, areaIndex, area, stores, ...(targetChanged ? choices : {}), product, store,
+    const { w, editLanguages, ...watchState } = watch.view(this, site, accountReady && directoryReady, accountReady && directoryReady && access.canWatch);
+    const copy = this.data.w && lang === this.data.lang ? {} : { c, w, lang, editLanguages };
+    const view = {
+      ...copy, ...(labelsChanged ? { sites } : {}), market: this.market || '',
+      ...(storesChanged ? { areas, area, stores } : {}), areaIndex,
+      ...(targetChanged ? { ...choices, product } : {}), ...(store !== this.paintedStore ? { store } : {}),
       selectionNotice: this.selectionChanged ? c.regionChanged : '',
       categoryIndex: product ? choices.categories.findIndex(row => row.id === product.category) : 0,
       variantIndex: product ? choices.variants.findIndex(row => row.id === product.id) : 0,
       modelIndex: product ? choices.models.indexOf(product.model) : 0,
       colorIndex: product ? choices.colors.findIndex(color => color.id === product.color) : 0,
       storeIndex, enabled: queryEnabled, queryPassRequired, pending: !!pending, loading: !!this.loading,
-      catalogError: c[this.catalogError] || '', accountReady: !!accountReady, accountError: !!this.accountError,
+      catalogError: (this.catalogError === 'catalogError' && site ? c.catalogReadOnly : c[this.catalogError]) || '', accountReady: !!accountReady, accountError: !!this.accountError,
       launchNotice, showSignin, signing: !!this.signinToken,
       signinMessage: accountReady && outcome ? c[outcome.key] : quota && !access.member && quota.signedInToday ? c.signed : '',
       signinPrimary: Boolean(showSignin && !launchRestricted && !pending && quota.balance < 1),
       costText: costText || '', maxCost: quota ? (access.member ? 0 : 1) : null,
       queryLabel: busyHere ? c.checking : pending ? c.resume : c.query, busyHere: !!busyHere,
-      canQuery: Boolean(accountReady && !this.queryToken && !this.signinToken && !this.data.networkOffline
+      canQuery: Boolean(directoryReady && accountReady && !this.queryToken && !this.signinToken && !this.data.networkOffline
         && (pending || (queryEnabled && !launchRestricted && (access.member || quota.balance >= 1)))),
       receipt: receipt || null, queryError: accountReady && (queryEnabled || this.queryError !== 'closed') && c[this.queryError] || '',
       billingText: accountReady && this.billing != null ? (this.billing ? c.charged.replace('{charged}', this.billing) : c.noDebit) : '',
       alertTime: accountReady && this.alert && store ? localTime(this.alert.detectedAt, store.timeZone) : '',
       alertMissing: Boolean(accountReady && this.alertMissing),
       ...watchState,
-    });
+    };
+    this.paintedSites = this.sites;
+    this.paintedOptions = options;
+    this.paintedStore = store;
+    this.paintedArea = area;
+    this.paintedLanguage = lang;
+    // The selected options are already in the render layer. Send only changed fields over its bridge.
+    const patch = {};
+    for (const [key, value] of Object.entries(view)) {
+      const previous = this.data[key];
+      if (previous === value || (Array.isArray(value) && value.length === 0 && Array.isArray(previous) && previous.length === 0)) continue;
+      patch[key] = value;
+    }
+    if (Object.keys(patch).length) this.setData(patch);
     clearTimeout(this.expiryTimer);
     const nextDay = quota && quota.dayKey ? Date.parse(quota.dayKey + 'T00:00:00+08:00') + 86400000 : NaN;
     const accountBoundary = Math.min(access.nextPlanChange, nextDay > now ? nextDay : Infinity);
@@ -351,7 +374,7 @@ Page(require('../../utils/language').page('markets', {
   },
   onInterfaceLanguage(lang) {
     this.lang = lang;
-    if (this.preference && !this.pageRetired) this.paint();
+    if (this.optionCache && !this.pageRetired) this.paint();
   },
   onMarket(e) {
     const code = e.currentTarget.dataset.market;
@@ -366,8 +389,16 @@ Page(require('../../utils/language').page('markets', {
     this.paint();
   },
   rememberMarket() {
+    this.launchTarget = null;
     this.chosenMarket = true;
     writeSession(REGION_KEY, this.market);
+  },
+  chooseOption(field, id) {
+    this.launchTarget = null;
+    this.chosenMarket = true;
+    this[field] = id;
+    this.clearTarget();
+    this.paint();
   },
   onChoice(e) {
     const key = e.currentTarget.dataset.field;
@@ -379,9 +410,7 @@ Page(require('../../utils/language').page('markets', {
       const chosenArea = areas && areas[index];
       if (chosenArea?.firstStoreId) {
         confirmTap();
-        this.store = chosenArea.firstStoreId;
-        this.clearTarget();
-        this.paint();
+        this.chooseOption('store', chosenArea.firstStoreId);
       }
       return;
     }
@@ -400,19 +429,13 @@ Page(require('../../utils/language').page('markets', {
       option = matches.find(row => row.configuration === product.configuration) || matches[0] || rows[0];
     } else if (key === 'store') option = stores[index];
     const field = key === 'store' ? 'store' : 'part';
-    if (option && this[field] !== option.id) {
-      this[field] = option.id;
-      this.clearTarget();
-      this.paint();
-    }
+    if (option && this[field] !== option.id) this.chooseOption(field, option.id);
   },
   onCapacity(e) {
     const id = e.currentTarget.dataset.id;
     if (id !== this.part && this.data.capacities.some(row => row.id === id)) {
       confirmTap();
-      this.part = id;
-      this.clearTarget();
-      this.paint();
+      this.chooseOption('part', id);
     }
   },
   onQueryPassInfo() {
@@ -438,7 +461,7 @@ Page(require('../../utils/language').page('markets', {
     this.paint();
     if (!this.visible || !site || !this.accountReady || !this.isAccount(owner) || !this.data.canQuery) return;
     if (!this.queryOpen(site) && !operation.hasPending('mq', this.payload(), owner)) return;
-    const target = this.payload(), token = { scope: this.scope, visit: this.visit };
+    const target = this.payload(), token = { scope: this.scope, visit: this.visit, catalogFailureRevision: this.catalogFailureRevision };
     const currentTarget = () => !this.pageRetired && this.scope === token.scope && this.isAccount(owner);
     const maxCost = this.data.maxCost;
     if (!Number.isSafeInteger(maxCost) || maxCost < 0) return this.refresh(true);
@@ -468,6 +491,7 @@ Page(require('../../utils/language').page('markets', {
       if (response.ok && row && STOCK_STATES.includes(row.status)
         && plausibleObservation(row.observedAt, bootstrapNow(this.boot), observationLeadMs(this.boot))) {
         this.snapshot = { status: row.status, observedAt: row.observedAt,
+          supersededByFailure: this.catalogFailureRevision !== token.catalogFailureRevision,
           requiresAccountAccess: !site.enabled && response.replayed !== true };
       } else {
         this.queryError = messageKey(responseReason || rowReason);

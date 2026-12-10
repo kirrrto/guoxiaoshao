@@ -74,6 +74,118 @@ test('regional page loads directory on demand and maps model/finish/storage/stor
   linked.onUnload();
 });
 
+test('public selection works before the account returns; an earlier link cannot replace the user’s choice', async () => {
+  const boot = deferred(), rt = runtime(async (action, payload) => {
+    if (action === 'user.bootstrap') return boot.promise;
+    if (action === 'market.catalog') return { markets: MARKETS.map(site => ({ ...site, enabled: true })) };
+    if (action === 'market.follows') return { follows: [] };
+    assert.fail(action + ' should not run while selecting');
+  });
+  const page = rt.instance('pages/markets/index.js');
+  const jp = MARKETS.find(site => site.code === 'JP');
+  page.onLoad({ market: 'JP', partNumber: jp.products[0].partNumber, storeNumber: jp.stores[0].storeNumber, eid: 'old-alert' });
+  assert.equal(page.launchTarget.eid, 'old-alert');
+  const loaded = page.onShow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.data.loading, false);
+  assert.ok(page.data.product && page.data.store);
+  assert.equal(page.data.accountReady, false);
+  assert.equal(page.data.canQuery, false);
+  assert.equal(page.data.watchEnabled, false);
+  assert.equal(page.data.showSignin, false);
+  page.onMarket(tap({ market: 'TW' }));
+  page.onCapacity(tap({ id: page.data.capacities.at(-1).id }));
+  const selected = page.targetKey();
+  await Promise.all([page.onQuery(), page.onWatch(), page.onSignin()]);
+  assert.deepEqual(rt.calls.map(call => call.action).sort(), ['market.catalog', 'user.bootstrap']);
+  boot.resolve({ identity: {userKey:'Alice'}, membership:{active:true,planId:'member_30d'}, quota:{balance:2,revision:1} });
+  await loaded;
+  assert.equal(page.targetKey(), selected);
+  assert.equal(page.data.market, 'TW');
+  assert.equal(page.data.canQuery, true);
+  assert.equal(rt.calls.some(call => call.action === 'notify.detail'), false);
+  page.onUnload();
+});
+
+test('a slow local region preference neither blocks selectors nor overrides an edit in the default region', async () => {
+  const boot = deferred();
+  let readPreference;
+  const rt = runtime(async action => {
+    if (action === 'user.bootstrap') return boot.promise;
+    if (action === 'market.catalog') return { markets: MARKETS.map(site => ({ ...site, enabled: true })) };
+    if (action === 'market.follows') return { follows: [] };
+    assert.fail(action);
+  });
+  rt.wx.getStorage = options => {
+    if (options.key === 'gxs_markets_region_v1') readPreference = options;
+    else options.fail();
+  };
+  const page = rt.instance('pages/markets/index.js');
+  page.onLoad(); const loaded = page.onShow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(readPreference && !page.data.loading && page.data.product);
+  const part = page.data.capacities.at(-1).id;
+  page.onCapacity(tap({ id: part }));
+  readPreference.success({ data: 'JP' });
+  boot.resolve({ identity:{userKey:'Alice'}, membership:{active:true}, quota:{balance:2,revision:1} });
+  await loaded;
+  assert.equal(page.data.market, 'US');
+  assert.equal(page.data.product.id, part);
+  page.onUnload();
+});
+
+test('a failed region refresh preserves only a verified owner’s historical receipt; recovery never upgrades the observation', async () => {
+  const { page, handlers, rt, state } = await setup();
+  await page.onQuery();
+  const time = page.data.receipt.time, selected = page.targetKey(), serve = handlers['market.catalog'];
+  handlers['market.catalog'] = () => { throw Error('network unavailable'); };
+  await page.onPullDownRefresh();
+  assert.ok(page.data.catalogError && page.data.product && page.data.store);
+  assert.equal(page.targetKey(), selected);
+  assert.equal(page.data.receipt.time, time);
+  assert.equal(page.data.receipt.previous, true);
+  assert.equal(page.data.receipt.tone, 'muted');
+  assert.equal(page.data.canQuery, false);
+  assert.equal(page.data.watchEnabled, false);
+  assert.equal(page.data.showSignin, false);
+  const requests = rt.calls.length;
+  await Promise.all([page.onQuery(), page.onSignin(), page.onWatch(), page.loadWatches()]);
+  assert.equal(rt.calls.length, requests);
+  handlers['market.catalog'] = serve;
+  await page.onNetworkRestored();
+  assert.ok(!page.data.catalogError && page.data.canQuery);
+  assert.equal(page.data.receipt.previous, true);
+  assert.equal(page.data.receipt.time, time);
+  state.owner = 'Bob';
+  rt.load('utils/store.js').resetSession();
+  handlers['market.catalog'] = () => { throw Error('network unavailable'); };
+  await page.onPullDownRefresh();
+  assert.equal(page.data.receipt, null);
+  assert.equal(page.data.billingText, '');
+  assert.equal(page.targetKey(), selected);
+  page.onUnload();
+});
+
+test('a pickup already in flight across a failed catalog refresh stays historical even after recovery', async () => {
+  const pending = deferred();
+  const { page, handlers } = await setup({ 'market.pickup': async payload => {
+    const response = receipt(payload);
+    await pending.promise;
+    return response;
+  } });
+  const lookup = page.onQuery();
+  const serve = handlers['market.catalog'];
+  handlers['market.catalog'] = () => { throw Error('network unavailable'); };
+  await page.onPullDownRefresh();
+  handlers['market.catalog'] = serve;
+  await page.onNetworkRestored();
+  pending.resolve();
+  await lookup;
+  assert.equal(page.data.receipt.previous, true);
+  assert.equal(page.data.receipt.tone, 'muted');
+  page.onUnload();
+});
+
 test('changing region and returning while waiting suppresses older receipts; does not spend twice', async () => {
   const q = deferred(), { page, rt } = await setup({ 'market.pickup': async p => { await q.promise; return receipt(p); } });
   const original = page.data.market;
@@ -723,7 +835,13 @@ test('regional return visits reuse static options, refresh station state and rec
   assert.equal(catalogCalls().length, 1);
   assert.equal(catalogCalls()[0].ifVersion, undefined);
   await server.repo.saveConfig({ internationalMarkets: { JP: false }, internationalMonitoring: { JP: false } });
+  const transmitted = [];
+  const setData = page.setData.bind(page);
+  page.setData = (patch, callback) => { transmitted.push(...Object.keys(patch)); setData(patch, callback); };
   await page.onPullDownRefresh();
+  for (const field of ['sites', 'product', 'store', 'areas', 'stores', 'categories', 'variants']) {
+    assert.equal(transmitted.includes(field), false, field + ' already reached the render layer');
+  }
   assert.equal(catalogCalls()[1].ifVersion, version);
   assert.equal(page.site().products, first.products);
   assert.equal(page.site().stores, first.stores);
@@ -745,7 +863,7 @@ test('regional return visits reuse static options, refresh station state and rec
   assert.deepEqual(catalogCalls().slice(-2).map(p => p.ifVersion), [version, undefined]);
   assert.notEqual(page.site().products, first.products);
   assert.equal(page.catalogVersion, version);
-  // A failed refresh closes the controls. Network recovery negotiates from a full catalog again.
+  // A failed refresh closes actions but keeps the verified directory version for recovery.
   handlers['market.catalog'] = () => { throw Error('catalog unavailable'); };
   await page.onPullDownRefresh();
   assert.ok(page.data.catalogError);
@@ -756,7 +874,7 @@ test('regional return visits reuse static options, refresh station state and rec
     return legacy;
   };
   await page.onNetworkRestored();
-  assert.equal(catalogCalls().at(-1).ifVersion, undefined);
+  assert.equal(catalogCalls().at(-1).ifVersion, version);
   assert.ok(page.data.product && !page.data.catalogError);
   await page.onPullDownRefresh();
   assert.equal(catalogCalls().at(-1).ifVersion, undefined);

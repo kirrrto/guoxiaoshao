@@ -194,6 +194,43 @@ test('parallel dispatchers send a due reminder once and accepted never implies a
   assert.equal(f.repo.tables.get(C.notifications).size, 0);
 });
 
+test('a rescheduled reminder gets a new retry budget; replaying the edit cannot reset it', async () => {
+  let errcode = -1;
+  const f = fixture({ send: async () => ({ errcode }) });
+  const item = await f.create();
+  await f.authorize(item);
+  const sendNext = async () => {
+    const before = await f.repo.getDeadline(item.id);
+    f.state.now = new Date(before.nextAttemptAt);
+    await f.run();
+    return f.repo.getDeadline(item.id);
+  };
+  for (let i = 1; i <= 5; i++) {
+    const record = await sendNext();
+    assert.equal(record.attempts, i);
+    assert.equal(record.delivery.status, i === 5 ? 'failed' : 'scheduled');
+  }
+
+  const edit = { ...input, id: item.id, revision: item.revision, dueDate: '2026-11-03' };
+  const changed = ok(await f.call('deadline.update', edit)).item;
+  assert.equal((await f.repo.getDeadline(item.id)).attempts, 0);
+  await f.authorize(changed);
+  // Earlier releases could leave the old count on a newly authorized revision.
+  const legacy = await f.repo.getDeadline(item.id);
+  f.repo.tables.get(C.deadlines).set(item.id, { ...legacy, attempts: 5 });
+  const first = await sendNext();
+  assert.equal(first.attempts, 1);
+  assert.equal(first.delivery.status, 'scheduled');
+  ok(await f.call('deadline.update', edit));
+  assert.equal((await f.repo.getDeadline(item.id)).attempts, 1);
+  errcode = 0;
+  const accepted = await sendNext();
+  assert.equal(accepted.attempts, 2);
+  assert.equal(accepted.delivery.status, 'accepted');
+  await f.run();
+  assert.equal(f.messages.length, 7);
+});
+
 test('a malformed delivery acknowledgment leaves the deadline uncertain and never resends', async () => {
   for (const response of [{ errcode: false }, { errCode: ' ' }, 0]) {
     const f = fixture({ send: async () => response });

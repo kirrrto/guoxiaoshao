@@ -117,7 +117,7 @@ function watchView(page, site, ready, eligiblePlan) {
 const methods = {
   async loadWatches() {
     const owner = this.owner;
-    if (!owner || !this.accountReady || !this.isAccount(owner)) return;
+    if (!owner || this.catalogError || !this.accountReady || !this.isAccount(owner)) return;
     const seq = this.watchRead = (this.watchRead || 0) + 1;
     this.watchError = '';
     try {
@@ -199,7 +199,7 @@ const methods = {
       }, fail: () => { if (this.watchConfirmation === token) this.watchConfirmation = null; } });
   },
   async writeWatch(action, payload) {
-    if (this.watchToken || this.pageRetired || !this.visible || !this.accountReady || !this.isAccount() || this.data.networkOffline) return;
+    if (this.watchToken || this.catalogError || this.pageRetired || !this.visible || !this.accountReady || !this.isAccount() || this.data.networkOffline) return;
     const owner = this.owner, scope = this.scope, token = {};
     this.watchToken = token;
     const editor = this.data.watchRows.find(row => row.editing && row.market === payload.market && row.partNumber === payload.partNumber);

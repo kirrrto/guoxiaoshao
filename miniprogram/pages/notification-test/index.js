@@ -39,7 +39,7 @@ const STATUS = {
 };
 
 Page(require('../../utils/language').page('notification-test', {
-  data: { loading: true, busy: false, ready: false, cost: 1, balance: 0, test: null, progress: testProgress(null), statusTitle: '', statusNote: '', receiptLabel: '', receiptTime: '', receiptTimeLabel: '', error: null, canContinue: false, pendingOther: false, blocked: false, feedbackNote: '', operationNote: '', checkNote: '', showTestRules: false, showTroubleshooting: false, returnLabel: '返回提醒中心' },
+  data: { loading: true, busy: false, ready: false, cost: 1, balance: 0, test: null, progress: testProgress(null), statusTitle: '', statusNote: '', receiptLabel: '', receiptTime: '', receiptTimeLabel: '', error: null, canContinue: false, needsStatusCheck: false, pendingOther: false, blocked: false, feedbackNote: '', operationNote: '', checkNote: '', showTestRules: false, showTroubleshooting: false, returnLabel: '返回提醒中心' },
   async onLoad(options = {}) {
     this.retired = false;
     this.visible = false;
@@ -85,7 +85,7 @@ Page(require('../../utils/language').page('notification-test', {
       if ((this.quotaOwner || this.userKey) && (this.quotaOwner || this.userKey) !== userKey && this.bootstrapOwner() !== userKey) resetSession();
       this.sessionTest = null;
       this.accountEpoch += 1; this.userKey = userKey; this.pending = null; this.openedRecorded = false;
-      this.setData({ canContinue: false, pendingOther: false, test: null, progress: testProgress(null), cost: 1, balance: 0, blocked: false, statusTitle: '', statusNote: '', receiptLabel: '', receiptTime: '', receiptTimeLabel: '', feedbackNote: '' });
+      this.setData({ canContinue: false, needsStatusCheck: false, pendingOther: false, test: null, progress: testProgress(null), cost: 1, balance: 0, blocked: false, statusTitle: '', statusNote: '', receiptLabel: '', receiptTime: '', receiptTimeLabel: '', feedbackNote: '' });
     }
     if (!this.returnOwner) this.returnOwner = userKey;
     if (this.returnOwner !== userKey) {
@@ -104,7 +104,7 @@ Page(require('../../utils/language').page('notification-test', {
     this.accountEpoch += 1; this.statusReadEpoch = (this.statusReadEpoch || 0) + 1;
     this.sessionTest = null;
     this.userKey = null; this.pending = null; this.storageKey = null; this.statusLoading = false;
-    this.setData({ busy: false, loading: false, ready: false, canContinue: false, pendingOther: false,
+    this.setData({ busy: false, loading: false, ready: false, canContinue: false, needsStatusCheck: false, pendingOther: false,
       test: null, progress: testProgress(null), cost: 1, balance: 0, blocked: false, statusTitle: '', statusNote: '', receiptLabel: '', receiptTime: '', receiptTimeLabel: '', feedbackNote: '', operationNote: '',
       error: errorText({ code: 'notification_test_account_changed' }) });
   },
@@ -116,6 +116,7 @@ Page(require('../../utils/language').page('notification-test', {
     const test = result.test || null;
     let [statusTitle, statusNote] = test ? STATUS[test.status] || ['测试状态待确认', '请刷新查看原测试。'] : ['', ''];
     if (test?.status === 'authorized' && this.data.cost === 0) statusNote = '本次测试不扣次数。';
+    if (test?.status === 'authorized' && (balance ?? this.data.balance) < this.data.cost) statusNote = '测试需要 1 次额度，请到「我的」查看签到和余额。';
     if (test?.status === 'failed' && !test.refunded) statusTitle = '发送失败';
     if (test?.status === 'uncertain' && test.charged === 0) statusNote = '消息可能已经发送，请先查收微信「服务通知」。';
     if (test?.reason === 'needs_authorization') statusNote = test.refunded ? '微信授权已失效，1 次额度已退回。请重新允许订阅消息后再测试。' : '微信授权已失效，请重新允许订阅消息后再测试。';
@@ -176,7 +177,7 @@ Page(require('../../utils/language').page('notification-test', {
       if (!this.pending && result.test && result.test.status === 'authorized' && ID.test(result.test.requestId)) {
         this.savePending({ requestId: result.test.requestId, templateId: result.templateId, decision: 'accept' });
       }
-      this.setData({ ready: result.ready, cost: result.cost === 0 ? 0 : 1, error: result.ready ? null : '微信通知测试暂未开放，请稍后再试。' });
+      this.setData({ ready: result.ready, needsStatusCheck: false, cost: result.cost === 0 ? 0 : 1, error: result.ready ? null : '微信通知测试暂未开放，请稍后再试。' });
       this.applyResult(result, context);
       if (manual) this.setData({ checkNote: result.test ? `已刷新：${this.data.statusTitle}。`
         : this.pending && this.pending.decision === 'accept' ? '尚未查到这次测试记录。原编号已保留；可点击「继续原测试」提交已授权的测试。'
@@ -219,10 +220,10 @@ Page(require('../../utils/language').page('notification-test', {
     if (!this.contextCurrent(context)) return;
     this.pending = null;
     try { if (this.storageKey) wx.removeStorageSync(this.storageKey); } catch (e) { /* a restored finished ID only reads/replays its result */ }
-    if (!this.retired) this.setData({ canContinue: false, pendingOther: false });
+    if (!this.retired) this.setData({ canContinue: false, needsStatusCheck: false, pendingOther: false });
   },
   onStart() {
-    if (this.retired || !this.visible || this.data.busy || this.data.loading || !this.data.ready || this.data.blocked || this.data.canContinue || this.data.pendingOther) return Promise.resolve();
+    if (this.retired || !this.visible || this.data.busy || this.data.loading || !this.data.ready || this.data.needsStatusCheck || this.data.blocked || this.data.canContinue || this.data.pendingOther) return Promise.resolve();
     if (this.data.balance < this.data.cost) { showError(Error('测试需要 1 次额度，请到「我的」查看签到和余额。')); return Promise.resolve(); }
     this.setData({ busy: true, error: null, checkNote: '', operationNote: '请在微信提示中确认授权…' });
     this.pendingStage = 'authorize';
@@ -286,20 +287,28 @@ Page(require('../../utils/language').page('notification-test', {
   async submitPending(context = this.accountContext()) {
     const pending = this.pending;
     if (!pending || !this.contextCurrent(context) || pending.ownerUserKey !== context.owner) return;
-    this.pendingStage = 'authorize'; this.setData({ operationNote: '正在保存微信授权…' });
-    const authorized = await callTest('notificationTest.authorize', { requestId: pending.requestId, templateId: pending.templateId, result: pending.decision, expectedUserKey: context.owner });
-    if (!this.applyResult(authorized, context) || pending.decision !== 'accept' || !this.visible) return;
-    // A retry reuses the exact ID. The server never resends a claimed request.
+    const original = this.data.test;
+    if (!original || original.requestId !== pending.requestId || original.status !== 'authorized') {
+      this.pendingStage = 'authorize'; this.setData({ operationNote: '正在保存微信授权…' });
+      const authorized = await callTest('notificationTest.authorize', { requestId: pending.requestId, templateId: pending.templateId, result: pending.decision, expectedUserKey: context.owner });
+      if (!this.applyResult(authorized, context) || authorized.test?.requestId !== pending.requestId || authorized.test.status !== 'authorized') return;
+    }
+    if (pending.decision !== 'accept' || !this.visible || this.data.balance < this.data.cost) return;
     this.pendingStage = 'send'; this.setData({ operationNote: '正在发送并确认测试消息…' });
     try {
       this.applyResult(await callTest('notificationTest.send', { requestId: pending.requestId, expectedUserKey: context.owner, maxCost: pending.maxCost }), context);
     } catch (error) {
-      if (error?.code === 'query_cost_changed' && this.contextCurrent(context)) this.setData({ ready: false });
+      if (this.contextCurrent(context)) {
+        this.routeRequestId = pending.requestId;
+        this.setData(error?.code === 'query_cost_changed' ? { ready: false } : { needsStatusCheck: true });
+      }
       throw error;
     }
   },
   async onContinue() {
     if (this.retired || !this.visible || this.data.busy || this.data.loading || !this.data.ready || this.data.blocked || !this.data.canContinue || !this.pending) return;
+    if (this.data.needsStatusCheck) return this.onCheck();
+    if (this.data.test?.status === 'authorized' && this.data.balance < this.data.cost) return this.onGoMine();
     this.setData({ busy: true, error: null, checkNote: '' });
     const context = this.accountContext();
     try {

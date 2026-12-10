@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { notificationFixture, ok, TEMPLATE } from './helpers/notification-test-fixture.mjs';
+import { notificationFixture, ok, TEMPLATE, REQUEST } from './helpers/notification-test-fixture.mjs';
 import { runtime } from './helpers/miniprogram-runtime.mjs';
 import { userKeyOf } from './helpers/fixture.mjs';
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
@@ -90,11 +90,13 @@ test('lost send response is recovered with the same ID and no second authorizati
   });
   await page.onStart();
   assert.equal(page.data.canContinue, true); assert.equal(f.messages.length, 1);
+  const before = rt.calls.length, id = page.pending.requestId;
+  assert.equal(page.data.needsStatusCheck, true);
   await page.onContinue();
+  assert.deepEqual(rt.calls.slice(before).map(call => [call.action, call.payload.requestId]), [['notificationTest.status', id]]);
   assert.equal(page.data.test.status, 'accepted'); assert.equal(page.data.balance, 1);
   assert.equal(f.messages.length, 1); assert.equal(prompts(), 1);
-  const sends = rt.calls.filter(call => call.action === 'notificationTest.send');
-  assert.equal(sends[0].payload.requestId, sends[1].payload.requestId);
+  assert.equal(rt.calls.filter(call => call.action === 'notificationTest.send').length, 1);
 });
 
 test('declined native authorization and unavailable local storage never initiate sending', async () => {
@@ -435,4 +437,39 @@ test('zero-credit tests request native consent and refresh their price before re
   await page.onCheck();
   assert.equal(page.data.cost, 1);
   assert.equal(page.data.canContinue, true);
+});
+
+test('an authorized test without credit goes straight to sign-in and resumes its original ID once', async () => {
+  const f = await notificationFixture({ credits: 0 });
+  await f.authorize(REQUEST);
+  const rt = runtime(async (action, payload) => ok(await f.call(action, payload)));
+  const boot = await rt.load('utils/store.js').getBootstrap();
+  const page = rt.instance('pages/notification-test/index.js');
+  const returned = rt.instance('pages/notification-test/index.js');
+  await page.onLoad(); await page.onShow();
+  const before = rt.calls.length;
+  assert.equal(page.data.test.status, 'authorized');
+  assert.equal(page.data.balance, 0);
+  await page.onContinue(); await page.onContinue();
+  assert.equal(rt.calls.length, before);
+  assert.equal(f.messages.length, 0);
+  const staged = rt.load('utils/journey-context.js').peekTestReturn();
+  assert.equal(staged.requestId, REQUEST);
+  assert.equal(staged.ownerUserKey, boot.identity.userKey);
+  page.onHide(); page.onUnload();
+  const mine = rt.instance('pages/mine/index.js');
+  await mine.onLoad(); await mine.onShow(); await mine.onSignin();
+  let destination;
+  rt.wx.navigateTo = options => { destination = options.url; options.success({}); options.complete({}); };
+  mine.onReturnToTest();
+  assert.match(destination, new RegExp('requestId=' + REQUEST + '&resume=1$'));
+  mine.onHide();
+  const query = Object.fromEntries(new URLSearchParams(destination.split('?')[1]));
+  await Promise.all([returned.onLoad(query), returned.onShow()]);
+  assert.equal(returned.data.balance, 1);
+  const afterSignin = rt.calls.length;
+  await Promise.all([returned.onContinue(), returned.onContinue()]);
+  assert.deepEqual(rt.calls.slice(afterSignin).map(call => [call.action, call.payload.requestId]), [['notificationTest.send', REQUEST]]);
+  assert.equal(returned.data.balance, 0);
+  assert.equal(f.messages.length, 1);
 });

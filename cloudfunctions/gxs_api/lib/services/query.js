@@ -12,7 +12,8 @@ const { isProductIdentity } = require('../rules/product-target');
 const { MARKETS, findMarket, findMarketProduct, catalog, catalogVersion } = require('../markets');
 const { storeFreeQueryStartsAt } = require('../market-catalog');
 const { isValidTemplateId } = require('../config');
-const { monitoringSnapshot } = require('../monitor-readiness');
+const { collectorLiveness } = require('../monitor-readiness');
+const { observationStaleAfterMs } = require('../engine/observation-health');
 const ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 function validatePayload(ctx, payload, user, existingOnly = false) {
   const queryId = typeof payload.queryId === 'string' && ID_PATTERN.test(payload.queryId) ? payload.queryId : null;
@@ -126,7 +127,7 @@ async function marketCatalog(ctx, payload = {}) {
     try { status = await ctx.repo.getCollectorStatus(); }
     catch { ctx.log?.warn?.('[markets] monitoring status unavailable'); }
   }
-  const worker = status && monitoringSnapshot(config, status, ctx.now).collector;
+  const worker = status && collectorLiveness(config, status, ctx.now);
   const workerReady = worker && !worker.stale && !['error', 'not_deployed', 'no_lease', 'stopped', 'disabled'].includes(worker.state);
   const compact = payload.format === 'compact-v1';
   const unchanged = compact && payload.ifVersion === catalogVersion;
@@ -137,8 +138,10 @@ async function marketCatalog(ctx, payload = {}) {
     const region = monitorEnabled && status?.markets?.[site.code];
     const monitorIntervalMs = region && Number.isSafeInteger(region.intervalMs) && region.intervalMs >= 60000 ? region.intervalMs : null;
     const observed = region ? Date.parse(region.lastSuccessAt) : NaN;
+    const oldest = region?.health?.oldestSuccessAt === undefined ? observed : Date.parse(region.health.oldestSuccessAt);
     const monitorStale = !(workerReady && monitorIntervalMs && region.state === 'running' && region.health?.state === 'healthy'
-      && Number.isFinite(observed) && observed <= ctx.now.getTime() && !(region.admissionUntil > ctx.now.getTime()));
+      && oldest <= observed && observed <= ctx.now.getTime() && !(region.admissionUntil > ctx.now.getTime())
+      && ctx.now.getTime() - oldest <= observationStaleAfterMs(monitorIntervalMs, worker.mode, config.query.upstreamTimeoutMs));
     const { products, stores, ...metadata } = site;
     const directory = unchanged ? {} : { stores, ...(compact ? { productRows: catalog.regions[site.code] } : { products }) };
     return { ...metadata, ...directory,

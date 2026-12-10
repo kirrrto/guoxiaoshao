@@ -9,7 +9,7 @@
     <view>{{catalogError}}</view>
     <button class="btn btn-sm mt" bindtap="onPullDownRefresh">{{c.retry}}</button>
   </view>
-  <view wx:elif="{{loading}}" class="loading-line" aria-live="polite">{{c.loading}}</view>
+  <view wx:if="{{loading && !catalogError}}" class="loading-line" aria-live="polite">{{c.loading}}</view>
   <view wx:elif="{{product && store}}" class="markets-workspace">
     <view class="markets-controls">
       <view class="markets-regions" aria-label="{{c.sites}}">
@@ -83,9 +83,9 @@
         <view class="market-result-product">{{product.label}}</view>
         <view>{{store.label}}</view><view class="market-meta">{{alertTime}}</view>
       </view>
-      <view wx:if="{{accountReady && (product.querySupported || pending) && (!queryPassRequired || networkOffline || receipt || queryError || billingText)}}" id="market-result" class="card markets-result {{!enabled || receipt || queryError || busyHere ? '' : 'markets-result--empty'}}" aria-live="polite">
+      <view wx:if="{{accountReady && (!catalogError || receipt) && (product.querySupported || pending) && (!queryPassRequired || networkOffline || receipt || queryError || billingText)}}" id="market-result" class="card markets-result {{!enabled || receipt || queryError || busyHere ? '' : 'markets-result--empty'}}" aria-live="polite">
         <view class="card-title">{{c.results}}</view>
-        <block wx:if="{{!enabled && !pending && (!queryPassRequired || networkOffline)}}">
+        <block wx:if="{{!catalogError && !enabled && !pending && (!queryPassRequired || networkOffline)}}">
           <view class="market-closed">{{c.closed}}</view>
           <button class="ui-action mt" bindtap="onPullDownRefresh">{{c.refreshed}}</button>
         </block>

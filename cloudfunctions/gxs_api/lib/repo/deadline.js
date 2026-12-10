@@ -53,7 +53,7 @@ function deadlineMethods(run) {
       const signature = fingerprint(input);
       if (record.lastMutation && record.lastMutation.fromRevision === revision && record.lastMutation.signature === signature) return record;
       mutable(record, revision, nowIso);
-      const updated = { ...record, ...input, revision: record.revision + 1, updatedAt: nowIso,
+      const updated = { ...record, ...input, revision: record.revision + 1, updatedAt: nowIso, attempts: 0,
         authorization: null, scheduleState: 'idle', nextAttemptAt: null, ownerId: null, leaseUntil: null,
         lastMutation: { fromRevision: revision, signature }, delivery: { status: 'awaiting_authorization', reason: null } };
       await tx.put(C.deadlines, updated);
@@ -105,7 +105,9 @@ function deadlineMethods(run) {
       const config = mergeConfig(await tx.get(C.config, 'runtime'));
       const reason = pendingReason(record, user, config, nowIso, appid);
       if (reason) { await tx.put(C.deadlines, blocked(record, reason, nowIso)); return { claimed: false, reason }; }
-      const claimed = { ...record, scheduleState: 'sending', ownerId, leaseUntil: new Date(Date.parse(nowIso) + 60000).toISOString(),
+      // Older edits carried the prior revision's attempts into a fresh delivery.
+      const attempts = record.delivery.attemptedAt ? record.attempts || 0 : 0;
+      const claimed = { ...record, attempts, scheduleState: 'sending', ownerId, leaseUntil: new Date(Date.parse(nowIso) + 60000).toISOString(),
         delivery: { status: 'sending', reason: null, attemptedAt: nowIso } };
       await tx.put(C.deadlines, claimed);
       return { claimed: true, record: claimed };

@@ -2,8 +2,7 @@
 const { isValidTemplateId } = require('./config');
 const { observationHealth } = require('./engine/observation-health');
 
-/** Publish configuration and observed worker health separately. No secrets leave the server. */
-function monitoringSnapshot(config, status, now, options = undefined) {
+function collectorLiveness(config, status, now) {
   const age = status ? now.getTime() - Date.parse(status.updatedAt) : Infinity;
   const baseTtl = Math.max(5, Number(config.collector.statusStaleAfterSeconds) || 30) * 1000;
   const mode = status && status.mode === 'scheduled' ? 'scheduled' : 'resident';
@@ -13,6 +12,12 @@ function monitoringSnapshot(config, status, now, options = undefined) {
   const scheduledTtl = Number.isFinite(expiry) ? Math.min(150000, expiry - Date.parse(status.updatedAt)) : baseTtl;
   const stale = !Number.isFinite(age) || age < -30000 || age > (mode === 'scheduled' ? Math.max(baseTtl, scheduledTtl) : baseTtl);
   const state = !status ? 'not_deployed' : !config.collector.enabled ? 'disabled' : stale && !['stopped', 'disabled'].includes(status.state) ? 'stale' : status.state;
+  return { state, stale, mode };
+}
+
+/** Publish configuration and observed worker health separately. No secrets leave the server. */
+function monitoringSnapshot(config, status, now, options = undefined) {
+  const { state, stale, mode } = collectorLiveness(config, status, now);
   const observed = status && status.scheduler && Array.isArray(status.scheduler.targets)
     ? observationHealth({ targets: status.scheduler.targets, intervalMs: status.intervalMs, mode, nowMs: now.getTime(), timeoutMs: config.query.upstreamTimeoutMs })
     : status && status.observationHealth || null;
@@ -54,4 +59,4 @@ function monitoringSnapshot(config, status, now, options = undefined) {
   } };
 }
 
-module.exports = { monitoringSnapshot };
+module.exports = { monitoringSnapshot, collectorLiveness };

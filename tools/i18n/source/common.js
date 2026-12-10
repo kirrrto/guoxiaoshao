@@ -1,4 +1,8 @@
 module.exports = {
+  '站点选配与提醒恢复': 'Regional selections and reminder recovery',
+  '版本记录 · 2026-12-10': 'Version record · 2026-12-10',
+  '其他站点可以先选商品和门店。网络不稳时会保留已选配置，再次打开也更省流量。': 'Choose regional products and stores while your account loads. Your selection stays on screen during network issues, and reopening the page uses less data.',
+  '到期提醒改期后可重新尝试发送，体验微信提醒时次数不足也能直接去签到。': 'Rescheduled reminders get a fresh chance to retry. If a test reminder needs a credit, you can go straight to check-in.',
   '深色显示与英文体验完善': 'Dark mode and English polish',
   '版本记录 · 2026-12-07': 'Version record · 2026-12-07',
   '完善新款 iPad、MacBook 与 HomePod 的英文名称显示，并优化多页深色模式观感。': 'Completed English titles for new iPad, MacBook and HomePod models and refined dark mode across secondary pages.',

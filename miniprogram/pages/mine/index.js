@@ -6,7 +6,7 @@ const { getAuthorizationState, buildConsentReport, topUpReminderCredit } = requi
 const { dndPeriods, dndSummary, dndStatus, MAX_DND_PERIODS, validateDndPeriods } = require('../../utils/dnd');
 const { peekTestReturn, peekTestReturnUrl, consumeTestReturnUrl } = require('../../utils/journey-context');
 const { call, showError, toast, newId } = require('../../utils/api');
-const { getBootstrap, getCatalog, currentCatalog, getFollows, invalidateBootstrap, invalidateFollows, publishSettings, publishQuota, subscribeQuota, currentQuota, currentQuotaOwner } = require('../../utils/store');
+const { getBootstrap, bootstrapNow, getCatalog, currentCatalog, getFollows, invalidateBootstrap, invalidateFollows, publishSettings, publishQuota, subscribeQuota, currentQuota, currentQuotaOwner } = require('../../utils/store');
 const { confirmTap } = require('../../utils/haptic');
 const { VERSION } = require('../../config/version');
 const { RELEASE_NOTES } = require('../../config/release-notes');
@@ -295,7 +295,10 @@ Page(require('../../utils/language').page('mine', {
     this.refreshReadiness();
     const nativeReturn = this.nativePromptHiddenAt && Date.now() - this.nativePromptHiddenAt < 60000;
     this.nativePromptHiddenAt = 0;
-    if (nativeReturn && this.data.ready && this.isAuthorizationAccountCurrent()) return;
+    if (nativeReturn && this.data.ready && this.isAuthorizationAccountCurrent()) {
+      this.scheduleQuotaDay();
+      return;
+    }
     if (this.data.ready || this.data.loadError) await this.refresh({ quiet: this.data.ready, force: Boolean(this.data.loadError) });
     if (!this.pageRetired && this.pageVisible && !this.data.redeeming && this.paymentController) this.paymentController.show();
   },
@@ -316,6 +319,8 @@ Page(require('../../utils/language').page('mine', {
     this.cancelPaymentConfirmation?.();
     releaseTabBar(this);
     this.stopDndClock();
+    this.cancelQuotaDay();
+    this.lastQuotaBoundary = null;
     this.nativePromptHiddenAt = getAuthorizationState().nativeBusy ? Date.now() : 0;
     this.disconnectOfferObserver();
     this.orderConsentGeneration = (this.orderConsentGeneration || 0) + 1;
@@ -338,6 +343,7 @@ Page(require('../../utils/language').page('mine', {
     this.cancelPaymentConfirmation?.();
     releaseTabBar(this);
     this.stopDndClock();
+    this.cancelQuotaDay();
     this.disposeAuthorizationPanel();
     this.disconnectOfferObserver();
     this.setTabBarOverlay(false);
@@ -507,7 +513,35 @@ Page(require('../../utils/language').page('mine', {
     if (this.failedOrderAction) return this.applyOrderAction(this.failedOrderAction);
   },
 
-  applyBoot(boot) {
+  cancelQuotaDay() {
+    if (this.quotaDayTimer != null) clearTimeout(this.quotaDayTimer);
+    this.quotaDayTimer = null;
+  },
+
+  scheduleQuotaDay() {
+    this.cancelQuotaDay();
+    const boot = this.accountSnapshot, owner = this.orderAccount(), day = this.data.quota?.dayKey;
+    if (!this.pageVisible || this.pageRetired || !owner || !day) return;
+    const midnight = Date.parse(day + 'T00:00:00+08:00') + 86400000;
+    const boundary = owner + '/' + day;
+    if (!Number.isFinite(midnight) || this.lastQuotaBoundary === boundary) return;
+    const timer = setTimeout(async () => {
+      const current = () => this.quotaDayTimer === timer && this.pageVisible && !this.pageRetired && this.orderAccount() === owner;
+      if (!current()) return;
+      if (bootstrapNow(boot) < midnight) { this.scheduleQuotaDay(); return; }
+      this.lastQuotaBoundary = boundary;
+      try {
+        const fresh = await getBootstrap();
+        if (!current()) return;
+        this.applyBoot(fresh, { restoreCheckout: false });
+      } catch (_) {
+        if (current()) this.setData({ refreshError: '账户信息刷新失败，当前显示上次记录。' });
+      }
+    }, Math.max(1, midnight - bootstrapNow(boot)));
+    this.quotaDayTimer = timer;
+  },
+
+  applyBoot(boot, { restoreCheckout = true } = {}) {
     this.quotaTasks = boot.tasks || [];
     const accountChanged = !this.data.boot || this.data.boot.identity.userKey !== boot.identity.userKey;
     if (accountChanged) invalidateFollows();
@@ -603,7 +637,8 @@ Page(require('../../utils/language').page('mine', {
     this.refreshReadiness();
     this.resumeAuthorizationSync();
     this.ensurePaymentController().sync(boot.identity, selected);
-    this.restoreCheckoutContext();
+    if (restoreCheckout || accountChanged) this.restoreCheckoutContext();
+    this.scheduleQuotaDay();
   },
 
   selectMemberProduct(id) {
@@ -1264,7 +1299,6 @@ Page(require('../../utils/language').page('mine', {
     try {
       const data = await call('quota.signin', { expectedUserKey: owner });
       if (!this.isCurrentSession(session) || owner !== currentQuotaOwner()) return;
-      if (invalidateBootstrap(owner) === false) return;
       if (data.granted > 0) confirmTap();
       else if (data.reason === 'already_signed_in') toast('今天已签到');
       else if (data.reason === 'daily_cap_reached') toast('今日获取次数已达上限');

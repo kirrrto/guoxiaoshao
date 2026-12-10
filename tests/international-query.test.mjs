@@ -410,6 +410,38 @@ test('catalog publishes regional cadence and timestamp only as station-wide heal
   assert.equal((await read()).monitorLastSuccessAt, observed);
 });
 
+test('a live worker cannot hide expired regional observations in full or conditional catalogs', async () => {
+  const fetchImpl = fakeFetch({});
+  const f = createFixture({ config: { internationalMonitoring: { JP: true }, collector: { enabled: true } }, fetchImpl });
+  const nowMs = f.state.now.getTime();
+  const iso = ms => new Date(ms).toISOString();
+  const full = { format: 'compact-v1' };
+  const read = async payload => ok(await f.call('market.catalog', payload)).markets.find(site => site.code === 'JP');
+  const conditional = { ...full, ifVersion: ok(await f.call('market.catalog', full)).version };
+  const intervalMs = 120000;
+  const publish = (mode, oldestAge, latestAge = oldestAge) => {
+    f.repo.tables.get(C.config).set('collector_status', { _id: 'collector_status', state: 'running', mode, updatedAt: iso(nowMs),
+      markets: { JP: { state: 'running', intervalMs, lastSuccessAt: iso(nowMs - latestAge),
+        health: { state: 'healthy', oldestSuccessAt: iso(nowMs - oldestAge) } } } });
+  };
+  for (const mode of ['resident', 'scheduled']) {
+    const threshold = intervalMs * 2 + 8000 + (mode === 'scheduled' ? 60000 : 0);
+    for (const payload of [full, conditional]) {
+      publish(mode, 86400000);
+      const expired = await read(payload);
+      assert.equal(expired.monitorStale, true);
+      assert.equal(expired.monitorLastSuccessAt, iso(nowMs - 86400000));
+      publish(mode, threshold);
+      assert.equal((await read(payload)).monitorStale, false);
+      publish(mode, threshold + 1, 0); // A newer group cannot conceal a stalled one.
+      assert.equal((await read(payload)).monitorStale, true);
+      publish(mode, 0);
+      assert.equal((await read(payload)).monitorStale, false);
+    }
+  }
+  assert.equal(fetchImpl.calls.length, 0);
+});
+
 test('a new execution cannot spend or refund a historical debit whose receipt was removed by retention', async () => {
   const fetchImpl = fakeFetch({ R128: { display: 'available' } });
   const f = createFixture({ config: { internationalMarkets: enabled }, fetchImpl });

@@ -3,9 +3,13 @@
 // Worker liveness and useful, durably saved observations are different signals.
 // Two planned coverage cycles plus scheduler/HTTP jitter allow capacity-scaled
 // scans to finish without making a fresh heartbeat conceal a stuck target.
-function observationHealth({ targets, intervalMs, mode, nowMs, timeoutMs = 8000 }) {
+function observationStaleAfterMs(intervalMs, mode, timeoutMs = 8000) {
   const cadence = Number.isFinite(intervalMs) && intervalMs > 0 ? intervalMs : 60000;
-  const staleAfterMs = Math.max(150000, cadence * 2 + (mode === 'scheduled' ? 60000 : 0) + timeoutMs);
+  return Math.max(150000, cadence * 2 + (mode === 'scheduled' ? 60000 : 0) + timeoutMs);
+}
+
+function observationHealth({ targets, intervalMs, mode, nowMs, timeoutMs }) {
+  const staleAfterMs = observationStaleAfterMs(intervalMs, mode, timeoutMs);
   let freshGroups = 0, staleGroups = 0, pendingGroups = 0;
   // Separately disclose the actual user-facing 120s freshness threshold.
   // Preserve cadence-aware worker readiness and notification contracts.
@@ -43,4 +47,4 @@ function observationHealth({ targets, intervalMs, mode, nowMs, timeoutMs = 8000 
   lastSuccessAt: lastSuccessAt === null ? null : new Date(lastSuccessAt).toISOString(), evaluatedAt: new Date(nowMs).toISOString() };
 }
 
-module.exports = { observationHealth };
+module.exports = { observationHealth, observationStaleAfterMs };

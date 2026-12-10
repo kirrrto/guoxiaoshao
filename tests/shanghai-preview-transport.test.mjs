@@ -43,11 +43,13 @@ test('public actions bypass login without Authorization while concurrent authent
   assert.ok(pubRes.result.ok); assert.equal(b.count(),0);
   assert.equal(b.calls[0].url,origin+'/api/guoxiaoshao/action');
   assert.equal(b.calls[0].header.Authorization,undefined);
+  assert.equal(b.calls[0].enableHttp2, true);
   assert.equal(b.calls[0].header['X-Gxs-Client-Transport'],'direct-v2');
   const a={action:'follow.list',payload:{x:1},clientTraceId:'aaaaaaaa'}, d={action:'deadline.list',payload:{},clientTraceId:'bbbbbbbb'};
   const results=await Promise.all([adapter.callPreviewAction(a,12000,true),adapter.callPreviewAction(d,12000,true)]);
   assert.ok(results.every(r=>r.result.ok)); assert.equal(b.count(),1);
   assert.deepEqual(b.calls.slice(1).map(x=>x.url),[origin+'/api/guoxiaoshao/login',origin+'/api/guoxiaoshao/action',origin+'/api/guoxiaoshao/action']);
+  assert.ok(b.calls.every(request => request.enableHttp2 === true));
   assert.equal(b.calls[1].header.Authorization,undefined); assert.deepEqual(b.calls[1].data,{code:'synthetic-code-1'});
   assert.deepEqual(b.calls.slice(2).map(x=>x.data),[a,d]);
   assert.equal(b.calls[2].header.Authorization,b.calls[3].header.Authorization);

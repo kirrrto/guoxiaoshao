@@ -116,8 +116,10 @@ function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
     const header = { 'Content-Type': 'application/json' };
     if (token) header.Authorization = 'Bearer ' + token;
     if (route === '/action') header['X-Gxs-Client-Transport'] = 'direct-v2';
+    const target = route === '/login' ? loginOrigin : origin;
     return nativeCall(callbacks => wx.request({
-      url: (route === '/login' ? loginOrigin : origin) + '/api/guoxiaoshao' + route,
+      url: target + '/api/guoxiaoshao' + route,
+      enableHttp2: target.startsWith('https://'),
       method: 'POST',
       data,
       header,

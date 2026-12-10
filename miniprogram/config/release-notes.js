@@ -8,6 +8,15 @@
 // Keep technical details and complete acceptance records in release documents.
 const RELEASE_NOTES = [
   {
+    version: '4.0.7',
+    title: '站点选配与提醒恢复',
+    dateText: '版本记录 · 2026-12-10',
+    highlights: [
+      '其他站点可以先选商品和门店。网络不稳时会保留已选配置，再次打开也更省流量。',
+      '到期提醒改期后可重新尝试发送，体验微信提醒时次数不足也能直接去签到。',
+    ],
+  },
+  {
     version: '4.0.6',
     title: '深色显示与英文体验完善',
     dateText: '版本记录 · 2026-12-07',
