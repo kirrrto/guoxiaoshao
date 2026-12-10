@@ -33,14 +33,15 @@ if (notificationFontPreview && (membershipFontPreview || args.includes('--images
 if (stockFontPreview && (membershipFontPreview || notificationFontPreview || args.includes('--images-only'))) throw Error('--stock-fonts-only cannot be combined with another filter');
 if (stockFontPreview && (!manifest.snapshots.length || manifest.snapshots.some(item => item.page !== 'follow' || !item.expectedStock))) throw Error('--stock-fonts-only requires a --stock-only build');
 const membershipFontScenarios = ['payment-ready', 'payment-expired', 'payment-annual', 'payment-upgrade-monthly', 'payment-upgrade-annual'];
+const notificationFontScenarios = ['notification-test-ready', 'notification-test-accepted', 'notification-test-authorized', 'notification-test-authorized-no-quota', 'notification-test-pending-other', 'notification-test-not-received', 'notification-test-rules'];
 const selected = membershipFontPreview
   ? manifest.snapshots.filter(item => [320, 375].includes(item.width) && membershipFontScenarios.includes(item.scenario))
-  : notificationFontPreview ? manifest.snapshots.filter(item => [320, 375].includes(item.width) && ['notification-test-ready', 'notification-test-accepted', 'notification-test-authorized', 'notification-test-pending-other', 'notification-test-not-received', 'notification-test-rules'].includes(item.scenario))
+  : notificationFontPreview ? manifest.snapshots.filter(item => [320, 375].includes(item.width) && notificationFontScenarios.includes(item.scenario))
   : stockFontPreview ? manifest.snapshots.filter(item => [320, 375].includes(item.width) && stockFontScenarios.includes(item.scenario))
   : args.includes('--images-only') ? manifest.snapshots.filter(item => item.page === 'query' && ['member', 'longcontent'].includes(item.scenario)) : manifest.snapshots;
 if (!selected.length) throw Error('No layout snapshots match the requested checks');
 if (membershipFontPreview && membershipFontScenarios.some(scenario => [320, 375].some(width => !selected.some(item => item.scenario === scenario && item.width === width)))) throw Error('Membership font stress requires both widths and all five account states');
-if (notificationFontPreview && selected.length !== 12) throw Error('Notification font stress requires both widths and all six interaction states');
+if (notificationFontPreview && notificationFontScenarios.some(scenario => [320, 375].some(width => !selected.some(item => item.scenario === scenario && item.width === width)))) throw Error('Notification font stress requires both widths and every interaction state');
 if (stockFontPreview && (selected.length !== 8 || stockFontScenarios.some(scenario => [320, 375].some(width => !selected.some(item => item.scenario === scenario && item.width === width))))) throw Error('Stock font stress requires both widths and all four inventory states');
 function verifyPreviewSources() {
   for (const source of manifest.sourceHashes) {

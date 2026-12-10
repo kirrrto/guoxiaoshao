@@ -73,9 +73,9 @@ node tools/ui-preview/check-notification-regression.mjs tmp/ui-notification-test
 
 仅在此专项前置 `.test-page` 内 `button:not([size=mini])` 的 184px 宽度和自动左右边距，模拟默认按钮选择器对页面样式的级联压力；它不是微信实机证据。检查全部操作至少 44px 高、铺满所在行，反馈按钮按两列均分；同时检查原请求恢复、未确认结果禁止新发、无额度按钮禁用、字体大小、平板卡宽和原有文本/溢出/图像断言。展开规则场景保留扣次、失败退回、结果未知暂不退、非库存及正式提醒条件的文本断言。
 
-`--notification-fonts-only` 对 320/375 的准备发送、已受理、已授权、其他待确认、未收到排查、规则展开六状态施加 1.3×字号与行高，共 12 案。报告和截图分别保存在 `notification-font-metrics*.json` 与 `screenshots-notification-fonts*`，不覆盖正常字号报告。
+`--notification-fonts-only` 对 320/375 的准备发送、已受理、已授权有额度、已授权待签到、其他待确认、未收到排查、规则展开七种状态施加 1.3×字号与行高，共 14 案。报告和截图分别保存在 `notification-font-metrics*.json` 与 `screenshots-notification-fonts*`，不覆盖正常字号报告。
 
-检查器自检在正常准备与反馈场景通过后，向临时 DOM 注入固定宽度操作、固定宽度反馈、缺失恢复按钮、零额度可发送、未确认状态可新发及异常大字六种错误，要求全部被拒绝，结果保存在 `notification-checker-selftest.json`。
+检查器自检在准备、反馈和两种已授权场景通过后，向临时 DOM 注入固定宽度操作、固定宽度反馈、缺失恢复按钮、已授权但零额度时缺失签到入口或可继续发送、零额度可新发、未确认状态可新发及异常大字八种错误，要求全部被拒绝，结果保存在 `notification-checker-selftest.json`。
 
 ## 2.0.0 业务与屏宽专项
 

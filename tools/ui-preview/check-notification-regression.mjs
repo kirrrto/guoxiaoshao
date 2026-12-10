@@ -35,7 +35,7 @@ try {
     if (mutate) await page.evaluate(mutate);
     return (await page.evaluate(inspectNotificationLayout, item.expectedNotification)).notificationLayoutErrors;
   }
-  for (const scenario of ['ready', 'accepted']) {
+  for (const scenario of ['ready', 'accepted', 'authorized', 'authorized-no-quota']) {
     assert.deepEqual(await inspect(scenario), [], `Positive control failed: ${scenario}`);
     cases.push({ name: scenario, passed: true });
   }
@@ -43,6 +43,8 @@ try {
     ['184px action', 'ready', () => { const e = document.querySelector('[data-preview-action="onStart"]'); e.style.setProperty('width', '184px', 'important'); e.style.setProperty('margin-inline', 'auto', 'important'); }, /does not fill its row/],
     ['184px feedback columns', 'accepted', () => document.querySelectorAll('[data-preview-action="onFeedback"]').forEach(e => { e.style.setProperty('width', '184px', 'important'); e.style.setProperty('flex', '0 0 184px', 'important'); }), /equal separated columns/],
     ['missing recovery', 'accepted', () => document.querySelector('[data-preview-action="onCheck"]').remove(), /Original-result recovery control count/],
+    ['missing check-in after authorization', 'authorized-no-quota', () => document.querySelector('[data-preview-action="onGoMine"]').remove(), /Authorized test without credit/],
+    ['send replaces check-in after authorization', 'authorized-no-quota', () => { document.querySelector('[data-preview-action="onGoMine"]').dataset.previewAction = 'onContinue'; }, /Authorized test without credit/],
     ['enabled send without quota', 'no-quota', () => { document.querySelector('[data-preview-action="onStart"]').disabled = false; }, /without quota/],
     ['fresh send while unresolved', 'sending', () => { const e = document.querySelector('[data-preview-action="onCheck"]').cloneNode(true); e.dataset.previewAction = 'onStart'; e.textContent = '错误的新发送入口'; document.querySelector('.test-card').append(e); }, /must not offer another send/],
     ['oversized action type', 'ready', () => document.querySelector('[data-preview-action="onStart"]').style.setProperty('font-size', '40px', 'important'), /font is outside readable bounds/],

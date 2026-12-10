@@ -1189,7 +1189,7 @@ for (const scenario of scenarios) {
         'notification-test-received': ['已记录：你确认收到了测试消息', '已确认收到', '返回提醒中心'],
         'notification-test-not-received': ['已记录：暂未收到', '小程序右上角', '订阅消息选项', '手机系统的微信通知权限', '不保证及时弹出锁屏提醒'],
         'notification-test-authorized': ['待继续的测试', '发起于 2026-09-15 23:59:00（北京时间）', '已授权，尚未发送', '继续原测试', '将消耗 1 次额度'],
-        'notification-test-authorized-no-quota': ['已授权，尚未发送', '继续原测试', '无需再次授权'],
+        'notification-test-authorized-no-quota': ['待继续的测试', '已授权，尚未发送', '测试需要 1 次额度', '去「我的」签到获取次数', '查看原测试结果'],
         'notification-test-sending': ['正在确认发送结果', '不要重复发送'],
         'notification-test-pending-other': ['另有一条待确认测试', '查看另一个待确认测试'],
         'notification-test-error': ['暂时无法读取测试结果', '原测试编号已保留'],
@@ -1344,7 +1344,7 @@ for (const scenario of scenarios) {
       } : undefined;
       const expectedNotification = notificationTestPreview ? {
         loading: page.data.loading, ready: page.data.ready, busy: page.data.busy,
-        balance: page.data.balance, blocked: page.data.blocked, canContinue: page.data.canContinue, pendingOther: page.data.pendingOther,
+        balance: page.data.balance, cost: page.data.cost, blocked: page.data.blocked, canContinue: page.data.canContinue, needsStatusCheck: page.data.needsStatusCheck, pendingOther: page.data.pendingOther,
         status: page.data.test && page.data.test.status, showTestRules: page.data.showTestRules, showTroubleshooting: page.data.showTroubleshooting,
         feedback: page.data.test && page.data.test.feedback, error: Boolean(page.data.error),
       } : undefined;

@@ -45,10 +45,20 @@ export function inspectNotificationLayout(expected = null) {
   const action = name => [...root.querySelectorAll(`button[data-preview-action="${name}"]`)];
   const starts = action('onStart'), continues = action('onContinue'), pending = action('onViewPending');
   if (expected.blocked && (starts.length || continues.length)) errors.push('Unresolved sending result must not offer another send');
-  if (expected.canContinue && (continues.length !== 1 || starts.length)) errors.push('Authorized test must recover its original request');
-  if (expected.canContinue && continues.some(element => element.disabled !== Boolean(expected.busy || expected.loading || !expected.ready || expected.blocked))) errors.push('Original test recovery incorrectly depends on current quota');
+  const needsCredit = expected.balance < expected.cost;
+  const authorizedWithoutCredit = expected.canContinue && expected.ready && expected.status === 'authorized' && needsCredit;
+  if (expected.needsStatusCheck) {
+    if (starts.length || continues.length || !action('onCheck').some(button => button.classList.contains('test-primary'))) errors.push('Unknown send outcome must recover the original result before sending');
+  } else if (authorizedWithoutCredit) {
+    const signin = action('onGoMine');
+    if (starts.length || continues.length || signin.length !== 1 || !signin[0].classList.contains('test-primary')
+      || signin[0].disabled !== Boolean(expected.busy || expected.loading)) errors.push('Authorized test without credit must offer check-in instead of sending');
+  } else if (expected.canContinue) {
+    if (continues.length !== 1 || starts.length) errors.push('Authorized test must recover its original request');
+    if (continues.some(button => button.disabled !== Boolean(expected.busy || expected.loading || !expected.ready || expected.blocked))) errors.push('Original test recovery does not match readiness');
+  }
   if (expected.pendingOther && (pending.length !== 1 || starts.length)) errors.push('Other pending request must be recoverable without a fresh send');
-  if (expected.loading || !expected.ready || expected.balance < 1) {
+  if (expected.loading || !expected.ready || needsCredit) {
     if (starts.some(element => !element.disabled)) errors.push('Fresh send is enabled while unavailable or without quota');
   }
   if (!expected.ready && root.querySelector('.test-cost')) errors.push('Unconfirmed account balance or fee is visible');
@@ -59,7 +69,7 @@ export function inspectNotificationLayout(expected = null) {
   const needsCheck = Boolean(expected.status || expected.error || !expected.ready || expected.canContinue || expected.pendingOther);
   if (action('onCheck').length !== (needsCheck ? 1 : 0)) errors.push('Original-result recovery control count does not match the current state');
   if (action('onReturnTask').length !== 1) errors.push('A unique return-to-original-task control is required');
-  if (expected.ready && expected.balance < 1 && !expected.blocked && !expected.canContinue && !expected.pendingOther && !action('onGoMine').length) errors.push('Quota/signin recovery control is missing');
+  if (expected.ready && needsCredit && !expected.blocked && !expected.canContinue && !expected.pendingOther && !action('onGoMine').length) errors.push('Quota/signin recovery control is missing');
   if (expected.status && !visible(root.querySelector('.test-status-heading'))) errors.push('Current test result is missing');
   if (feedback.some(element => element.disabled !== Boolean(expected.busy || expected.loading))) errors.push('Feedback is incorrectly disabled by the unresolved result');
   if (Boolean(expected.showTestRules) !== visible(root.querySelector('.test-rules'))) errors.push('Rules disclosure does not match its expanded state');
