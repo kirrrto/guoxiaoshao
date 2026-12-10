@@ -10,6 +10,10 @@
 .markets-regions .markets-region--selected { color: var(--text); background: var(--surface-top); font-weight: 600; }
 .market-field, .market-storage { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-8); min-height: var(--tap); padding: var(--sp-8) 0; }
 .market-field-value { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-8); max-width: 100%; font-weight: 600; }
+.markets-editor .market-field { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+.markets-editor .market-field-value { text-align: right; }
+.markets-editor .market-field-value > text { min-width: 0; overflow-wrap: anywhere; }
+.markets-editor .market-field-value .ui-chevron { flex-shrink: 0; }
 .market-label, .market-meta { color: var(--text-2); font-size: var(--fs-sub); }
 .market-product-line { display: flex; gap: var(--sp-12); align-items: center; }
 .market-product-copy { min-width: 0; }
@@ -27,6 +31,8 @@
 .markets-result--empty { display: none; }
 .market-result-status { display: flex; align-items: center; gap: var(--sp-8); margin: var(--sp-12) 0 var(--sp-8); font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); }
 .market-result-status--ok { color: var(--green-text); }
+.market-receipt-store { font-weight: 600; }
+.market-time { margin-top: var(--sp-12); }
 .market-result-product, .market-issue { margin-top: var(--sp-8); }
 .market-issue { color: var(--warn); }
 .market-watch { padding: var(--sp-12) 0; }

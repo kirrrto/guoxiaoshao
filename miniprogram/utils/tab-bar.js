@@ -136,7 +136,10 @@ function syncTabBar(page, pagePath) {
     const { subscribeNetwork, isOnline } = require('./network');
     const update = (online, restored) => {
       if (visiblePage !== page || page.pageRetired) return;
-      if (page.data.networkOffline !== !online) page.setData({ networkOffline: !online });
+      if (page.data.networkOffline !== !online) {
+        page.setData({ networkOffline: !online });
+        if (!online && typeof page.onNetworkLost === 'function') page.onNetworkLost();
+      }
       if (restored && typeof page.onNetworkRestored === 'function') page.onNetworkRestored();
     };
     page._tabNetworkUnsubscribe = subscribeNetwork(update);

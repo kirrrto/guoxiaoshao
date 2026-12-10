@@ -62,6 +62,14 @@ export function inspectMembershipLayout(expected = null) {
       for (const action of actions) if (bounds(action).height < 43.5) errors.push('Purchase entry is shorter than a 44px touch target');
     }
     if (!visible(membership)) errors.push('Membership section is missing');
+    if (expected.accountHeader && !document.querySelector('.checkout-context')) {
+      const quota = document.querySelector('.account-quota');
+      const signin = quota?.querySelector('.quota-signin, .signin-done');
+      const box = visible(signin) && bounds(signin);
+      if (!box || box.height < 43.5 || box.width < 43.5 || box.bottom > innerHeight) {
+        errors.push('Account balance and check-in must be reachable in the first viewport');
+      }
+    }
     if (expected.selectedOffer) {
       if (expected.selectedOffer.isOfferPass) {
         const offerPass = membership?.querySelector('.member-vip-offer');

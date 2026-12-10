@@ -935,7 +935,7 @@ Page(require('../../utils/language').page('follow', {
   onReadinessAction() {
     const action = this.data.readiness.action;
     if (action === 'add') return this.onAdd();
-    if (action === 'membership') return this.onGoMine();
+    if (action === 'membership') return this.onViewMembership();
     if (action === 'settings') {
       if (navigation.isNavigating()) return;
       getApp().globalData.pendingMineSection = 'reminder-settings';
@@ -1284,6 +1284,17 @@ Page(require('../../utils/language').page('follow', {
     this.onGoMine();
   },
   onTestNotification() { navigation.navigateTo({ url: '/pages/notification-test/index?from=follow' }); },
+  onViewMembership() {
+    if (this.pageRetired || this.visible === false || navigation.isNavigating()) return;
+    const state = getApp().globalData;
+    const section = this.data.boot?.member ? 'membership-offer' : 'membership-card';
+    state.pendingMineSection = section;
+    const started = switchToTab({ url: '/pages/mine/index', fail: () => {
+      if (state.pendingMineSection === section) state.pendingMineSection = null;
+      toast('页面切换未完成，请重试');
+    } });
+    if (!started && state.pendingMineSection === section) state.pendingMineSection = null;
+  },
   onGoMine() {
     switchToTab({ url: '/pages/mine/index' });
   },

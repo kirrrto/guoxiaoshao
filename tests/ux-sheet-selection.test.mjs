@@ -384,3 +384,92 @@ test('native touchcancel on either sheet drag handle springs back without dismis
     assert.deepEqual(events, ['close']);
   }
 });
+
+test('a first-time shopper can dismiss the default preview in one tap; a real change still asks before discarding', () => {
+  const rt = runtime(), page = rt.instance('pages/query/index.js');
+  assert.equal(page.data.draftNeedsProduct, true);
+  assert.equal(page.data.draftNeedsStore, true);
+  page.catalog = rt.load('utils/store.js').currentCatalog();
+  page.selection = { partNumber: null, storeNumbers: [] };
+  page.onEditSelection();
+  const picker = rt.instance('components/target-picker/index.js', { value: page.data.draftValue, maxStores: 3 });
+  const sheet = rt.instance('components/config-sheet/index.js', { visible: true, externalClose: true });
+  page.selectComponent = id => id === '#query-config-sheet' ? sheet : picker;
+  picker.onCatalog(page.catalog);
+  // Native close can occur before the picker's deferred initial change notification.
+  page.onRequestCloseSelection();
+  assert.equal(sheet.lastEvent.name, 'close');
+  assert.equal(rt.messages.length, 0);
+  page.onDraftChange({ detail: picker.getSelection() });
+  assert.equal(page.data.draftDirty, false);
+  assert.equal(page.data.draftNeedsProduct, false);
+  assert.equal(page.data.draftNeedsStore, true);
+  const baseline = picker.getSelection();
+  picker.onFamilyChange({ detail: { value: 1 } });
+  assert.notEqual(picker.getSelection().partNumber, baseline.partNumber);
+  page.onRequestCloseSelection();
+  assert.equal(rt.messages.length, 1);
+  assert.equal(typeof rt.messages[0].success, 'function');
+  assert.equal(rt.storage.has('gxs_query_selection_v1'), false);
+});
+
+test('the first empty-store footer locates stores and saves only after an explicit selection', () => {
+  const rt = runtime(), page = rt.instance('pages/query/index.js');
+  page.catalog = rt.load('utils/store.js').currentCatalog();
+  page.selection = { partNumber: null, storeNumbers: [] };
+  page.onEditSelection();
+  const picker = rt.instance('components/target-picker/index.js', { value: page.data.draftValue, maxStores: 3 });
+  picker.onCatalog(page.catalog);
+  const positions = [], sheet = { revealSection: (...args) => positions.push(args) };
+  page.selectComponent = id => id === '#query-config-sheet' ? sheet : picker;
+  page.onDraftChange({ detail: picker.getSelection() });
+  page.onDoneSelection();
+  assert.equal(positions.length, 1);
+  assert.equal(positions[0][0], picker);
+  assert.deepEqual(positions[0].slice(1), ['.picker-store-heading', '.picker-current-summary']);
+  assert.equal(rt.messages.length, 0);
+  assert.equal(page.data.sheetVisible, true);
+  assert.equal(rt.storage.has('gxs_query_selection_v1'), false);
+  picker.onStoreTap({ currentTarget: { dataset: { store: 'R765' } } });
+  page.onDraftChange({ detail: picker.getSelection() });
+  assert.equal(page.data.draftNeedsStore, false);
+  assert.equal(page.data.draftDirty, true);
+  page.onDoneSelection();
+  assert.equal(page.data.sheetVisible, false);
+  assert.deepEqual(copy(page.selection.storeNumbers), ['R765']);
+  assert.equal(rt.calls.length, 0);
+});
+
+test('jumping inside the drawer uses both native component scopes and ignores a late layout response after close', () => {
+  const rt = runtime(), sheet = rt.instance('components/config-sheet/index.js', { visible: true });
+  const picker = {}, reads = [], query = {
+    in(instance) { this.scope = instance; return this; },
+    select(selector) { reads.push([this.scope, selector]); return this; },
+    boundingClientRect() { return this; }, fields() { return this; },
+    exec(callback) { this.callback = callback; },
+  };
+  sheet.createSelectorQuery = () => query;
+  sheet.revealSection(picker, '.picker-store-heading', '.picker-current-summary');
+  assert.deepEqual(reads, [[picker, '.picker-store-heading'], [sheet, '.config-sheet-body'], [picker, '.picker-current-summary']]);
+  query.callback([{ top: 840 }, { top: 150, scrollTop: 70 }, { height: 56, position: 'sticky' }]);
+  assert.equal(sheet.data.bodyScrollTop, 704);
+  // A user has manually scrolled away and taps the same action again.
+  const writes = [], setData = sheet.setData.bind(sheet);
+  sheet.setData = (patch, cb) => { writes.push(patch); setData(patch, cb); };
+  sheet.revealSection(picker, '.picker-store-heading', '.picker-current-summary');
+  query.callback([{ top: 810 }, { top: 150, scrollTop: 100 }, { height: 56, position: 'sticky' }]);
+  assert.deepEqual(writes.map(row => row.bodyScrollTop), [100, 704]);
+  for (const summary of [null, { position: 'static', height: 56 }]) {
+    sheet.revealSection(picker, '.picker-store-heading', '.picker-current-summary');
+    query.callback([{ top: 840 }, { top: 150, scrollTop: 70 }, summary]);
+    assert.equal(sheet.data.bodyScrollTop, 760);
+  }
+  sheet.revealSection(picker, '.picker-store-heading', '.picker-current-summary');
+  query.callback([{ top: 175 }, { top: 150, scrollTop: 0 }, { height: 56, position: 'sticky' }]);
+  assert.equal(sheet.data.bodyScrollTop, 0);
+  sheet.revealSection(picker, '.picker-store-heading', '.picker-current-summary');
+  sheet.data.visible = false;
+  sheet.onVisible(false);
+  query.callback([{ top: 900 }, { top: 150, scrollTop: 70 }]);
+  assert.equal(sheet.data.bodyScrollTop, 0);
+});

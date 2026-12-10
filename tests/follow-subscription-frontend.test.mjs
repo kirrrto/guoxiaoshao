@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import { runtime } from './helpers/miniprogram-runtime.mjs';
 
 const copy = value => JSON.parse(JSON.stringify(value));
@@ -186,4 +188,32 @@ test('the native template title comes from bootstrap configuration and clears wh
   assert.equal(page.data.boot.templateTitle, '到货通知');
   page.applyBoot(boot()); assert.equal(page.data.boot.templateTitle, '');
   assert.equal(rt.messages.length, 0); assert.equal(rt.calls.length, 0);
+});
+
+test('the free empty inventory offers membership once and keeps reminder details, recovery and saved watches reachable', () => {
+  const rt = runtime();
+  const page = rt.instance('pages/follow/index.js');
+  const template = fs.readFileSync(new URL('../miniprogram/pages/follow/index.wxml', import.meta.url), 'utf8');
+  const compact = template.match(/<view wx:if="{{([^"]+)}}"\s+id="reminder-health" class="reminder-status-routine">([\s\S]*?)<\/button>/);
+  assert.ok(compact);
+  assert.match(compact[2], /bindtap="onToggleServiceDetails"/);
+  assert.doesNotMatch(compact[2], /onViewMembership|onReadinessAction/);
+  const empty = template.match(/class="card follow-empty">([\s\S]*?)<\/button>\s*<\/view>/)[1];
+  assert.match(empty, /bindtap="onViewMembership"/);
+  assert.match(empty, /bindtap="openMarkets"/);
+  const data = { ...page.data, readiness: { code: 'membership', action: 'membership' },
+    boot: { member: false }, followsLoaded: true, follows: [], otherMarketCount: 0 };
+  const isCompact = patch => vm.runInNewContext('(' + compact[1] + ')', { ...data, ...patch });
+  assert.equal(isCompact({}), true);
+  for (const changes of [
+    { boot: { expired: true } }, { followsLoaded: false }, { follows: [{ followId: 'saved' }] }, { otherMarketCount: 1 },
+    { subscription: { credits: 2 } }, { subscription: { soldoutCredits: 1 } }, { subscriptionPending: true },
+    { authorization: { pendingCount: 1 } }, { authorization: { syncing: true } }, { authorization: { storageBlocked: true } },
+    { authorization: { errorMessage: 'offline' } }, { authorizationFeedback: 'saved' }, { consent: { anyBlocked: true } },
+    { showServiceDetails: true }, { readiness: { code: 'collector_unready' } },
+  ]) assert.equal(isCompact(changes), false, JSON.stringify(changes));
+  page.setData({ ...data, follows: [{ followId: 'saved' }] });
+  page.onReadinessAction();
+  assert.equal(rt.app.globalData.pendingMineSection, 'membership-card');
+  assert.equal(rt.calls.length, 0);
 });

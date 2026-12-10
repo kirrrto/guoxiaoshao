@@ -4,6 +4,7 @@ export const marketScenarios = {
   'jp-pickup': { market: 'JP', available: true, expected: ['其他站点', '可自提', 'UTC+9'] },
   'tw-english': { market: 'TW', model: 'iPhone 18 Pro Max', color: '银色', language: 'en',
     expected: ['Regional stores', 'iPhone 18 Pro Max', 'Silver', 'Not available for pickup', 'UTC+8'] },
+  'hk-offline-receipt': { market: 'HK', available: true, offlineAfterQuery: true, expected: ['上次有效结果', '可自提', '库存观测时间', 'UTC+8'] },
   'hk-unknown': { market: 'HK', unknown: true, expected: ['暂时无法确认门店库存', '本次未扣次'] },
   'jp-closed': { market: 'JP', closed: true, expected: ['关注此配置', '可先保存关注，本站尚未开启自动监测。', '当前账号暂时无法查询此站点的库存。'] },
   'tw-monthly-required': { market: 'TW', closed: true, plan: null, blocked: true, expectPassPrompt: true,
@@ -63,4 +64,5 @@ export async function prepareMarket(page, fixture) {
   if (fixture.watch) page.onSelectWatch({ currentTarget: { dataset: { id: page.data.watchRows[0].id } } });
   if (fixture.edit) page.onManageWatch({ currentTarget: { dataset: { id: page.data.watchRows[0].id } } });
   if (!fixture.closed || fixture.memberQuery) await page.onQuery();
+  if (fixture.offlineAfterQuery) { page.setData({ networkOffline: true }); page.onNetworkLost(); }
 }

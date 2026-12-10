@@ -16,7 +16,7 @@ Component(require('../../utils/language').component('config-sheet', {
     dirty: { type: Boolean, value: false },
     externalClose: { type: Boolean, value: false },
   },
-  data: { keyboardHeight: 0, nativeGuardSupported: false, nativeGuardShow: false, dragging: false, dragActivated: false, dragOffset: 0 },
+  data: { bodyScrollTop: 0, keyboardHeight: 0, nativeGuardSupported: false, nativeGuardShow: false, dragging: false, dragActivated: false, dragOffset: 0 },
   lifetimes: {
     attached() {
       this.retired = false;
@@ -68,6 +68,7 @@ Component(require('../../utils/language').component('config-sheet', {
       else this.unbindKeyboard();
     },
     onVisible(visible) {
+      if (!visible && this.data.bodyScrollTop) this.setData({ bodyScrollTop: 0 });
       this.closeEpoch = (this.closeEpoch || 0) + 1;
       this.confirmingClose = false;
       this.syncPresentation(visible);
@@ -101,6 +102,26 @@ Component(require('../../utils/language').component('config-sheet', {
       // Change native viewport visibility after that render transaction, and
       // publish only the latest open/close state if both occur in one turn.
       if (typeof wx.nextTick === 'function') wx.nextTick(sync); else setTimeout(sync, 0);
+    },
+    revealSection(component, selector, stickySelector) {
+      // The slot content belongs to the picker; the scroll viewport belongs to this sheet.
+      const epoch = this.guardEpoch;
+      const query = this.createSelectorQuery();
+      query.in(component).select(selector).boundingClientRect();
+      query.in(this).select('.config-sheet-body').fields({ rect: true, scrollOffset: true });
+      if (stickySelector) query.in(component).select(stickySelector).fields({ size: true, computedStyle: ['position'] });
+      const open = () => this.data.visible && !this.pageHidden && !this.retired && epoch === this.guardEpoch;
+      query.exec(([target, viewport, summary]) => {
+        if (!open() || !target || !viewport) return;
+        // The picker releases its sticky summary in a short window (including the keyboard).
+        const sticks = summary && (summary.position === 'sticky' || summary.position === '-webkit-sticky');
+        const covered = sticks && Number.isFinite(summary.height) ? summary.height : 0;
+        const top = Math.max(0, Math.round(viewport.scrollTop + target.top - viewport.top - covered));
+        // The user may have scrolled away since the last jump to the same position.
+        this.setData({ bodyScrollTop: viewport.scrollTop }, () => {
+          if (open()) this.setData({ bodyScrollTop: top });
+        });
+      });
     },
     stopTouch() {},
     onSheetTouchStart(e) {

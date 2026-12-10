@@ -8,7 +8,7 @@
       <view class="config-sheet-heading"><view class="config-sheet-title">{{i18n.t(ui,(title))}}</view></view>
       <button class="config-sheet-close {{busy ? 'config-sheet-close--busy' : ''}}" hover-class="ui-control-pressed" disabled="{{busy}}" bindtap="onCloseTap" aria-label="{{i18n.t(ui,'关闭配置面板')}}"><view class="ui-close" aria-hidden="true"></view></button>
     </view>
-    <scroll-view class="config-sheet-body" scroll-y enhanced show-scrollbar="{{true}}"><view class="config-sheet-content">
+    <scroll-view class="config-sheet-body" scroll-top="{{bodyScrollTop}}" scroll-y enhanced show-scrollbar="{{true}}"><view class="config-sheet-content">
       <view wx:if="{{subtitle}}" class="config-sheet-subtitle">{{i18n.t(ui,(subtitle))}}</view>
       <slot />
       <view wx:if="{{summary}}" class="config-sheet-summary">{{i18n.t(ui,(summary))}}</view>

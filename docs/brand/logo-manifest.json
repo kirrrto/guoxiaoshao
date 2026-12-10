@@ -1,27 +1,73 @@
 {
-  "packagedAt": "2026-09-16T03:58:44.438Z",
-  "method": "Original PNG copied unchanged; derivatives only resized using Lanczos3 and lossless PNG compression",
-  "master": {
-    "width": 1254,
-    "height": 1254,
-    "hasAlpha": false
-  },
+  "generator": "ImageGen",
+  "sources": [
+    {
+      "use": "avatar",
+      "name": "exec-6900f922-c2c1-4251-9295-d9383f4cfe98.png",
+      "sha256": "bb7201c1072c07d7ff1944475dca5c43261f26f38853242c615bd0ce0446a1a1"
+    },
+    {
+      "use": "heading",
+      "name": "exec-ade3049f-a2bd-45ce-9012-ebd6c059f975.png",
+      "sha256": "1a8b2fb6242cce95f1272edaec4b9123aa7b7e66d0d9b3fd38d966b16bdf91bf"
+    }
+  ],
   "files": [
     {
       "path": "docs/brand/logo-mint-master.png",
-      "bytes": 1068176,
-      "sha256": "f14feab7ada69cddef2ac81ad17e0d418c4c82eb2ddf768262cc21c43aabbc9b"
+      "width": 1254,
+      "height": 1254,
+      "hasAlpha": false,
+      "bytes": 45417,
+      "sha256": "76398322ee71e2a8da34f9bdf38d79774a64c3db0987b7505b52dacb4eb9cafc"
     },
     {
-      "path": "miniprogram/images/brand/logo-mint-144.png",
-      "bytes": 6603,
-      "sha256": "667b346236310146cb2ac8c85cc343e44a40826e5189471ea6a71c49921fd986",
-      "note": "Palette quantized at quality 95 on 2026-10-16 so the packaged icon stays under the 10KB inline-image limit."
+      "path": "docs/brand/whistle-mask.png",
+      "width": 512,
+      "height": 512,
+      "hasAlpha": false,
+      "bytes": 12212,
+      "sha256": "8d44057c0219cf437fb43dabae562524cb405d31aadd9a00ba02a84cc8fae98a"
     },
     {
       "path": "docs/brand/logo-mint-512.png",
-      "bytes": 247245,
-      "sha256": "2d63be9ddb7c674a1acb67d7d807c48300fbef35a664a5ffa5fd0a9f5b58407b"
+      "width": 512,
+      "height": 512,
+      "hasAlpha": false,
+      "bytes": 21098,
+      "sha256": "82df2c77dc1302febfbfc5460eac03501f584330a66768bd163779973cbe2792"
+    },
+    {
+      "path": "miniprogram/images/brand/logo-mint-144.png",
+      "width": 144,
+      "height": 144,
+      "hasAlpha": false,
+      "bytes": 5438,
+      "sha256": "c0319acbbb4d519b70543f94705a315f00af69ab57c3afecee6147071b4b1a8a"
+    },
+    {
+      "path": "miniprogram/images/brand/whistle-green.png",
+      "width": 81,
+      "height": 81,
+      "hasAlpha": true,
+      "bytes": 1391,
+      "sha256": "23485a6d4906136a7911151f2435a466efdf52b6c051d0d71b7c8705ddf84f7b"
+    },
+    {
+      "path": "miniprogram/images/tab/follow.png",
+      "width": 81,
+      "height": 81,
+      "hasAlpha": true,
+      "bytes": 1391,
+      "sha256": "6464a5571e4a37681c273ce7e2f23729b35117730a6f3ea7b564bd2e00ef06d3"
+    },
+    {
+      "path": "miniprogram/images/tab/follow-active.png",
+      "width": 81,
+      "height": 81,
+      "hasAlpha": true,
+      "bytes": 1390,
+      "sha256": "9ff9781b4e149e68c47b21be9c4fbf86c78aa8a26eaf15611c26a4f5ce1d8b2a"
     }
   ]
 }

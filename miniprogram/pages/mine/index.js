@@ -1350,7 +1350,12 @@ Page(require('../../utils/language').page('mine', {
   consumePendingSection() {
     if (this.pageRetired || !this.pageVisible || !this.data.ready || this.data.loadError || typeof getApp !== 'function') return;
     const section = getApp().globalData.pendingMineSection;
-    if (!['reminder-center', 'reminder-settings', 'membership-card', 'quota-card', 'notification-records'].includes(section)) return;
+    if (!['reminder-center', 'reminder-settings', 'membership-card', 'membership-offer', 'quota-card', 'notification-records'].includes(section)) return;
+    let anchor = section;
+    if (section === 'membership-offer') {
+      if (this.data.canUpgradeMembership && this.canChangeMembershipPurchase()) this.onOpenMembershipUpgrade();
+      if (!this.data.membershipUpgradeOpen || !this.data.showPurchaseShop || this.data.paymentPendingId) anchor = 'membership-card';
+    }
     if (section === 'reminder-settings') this.setData({ showReminderSettings: true });
     if (section === 'notification-records') {
       this.setData({ showNotifications: true });
@@ -1360,7 +1365,7 @@ Page(require('../../utils/language').page('mine', {
     nextTick(() => {
       if (this.pageRetired || !this.pageVisible || getApp().globalData.pendingMineSection !== section) return;
       getApp().globalData.pendingMineSection = null;
-      wx.pageScrollTo({ selector: '#' + section, duration: 240 });
+      wx.pageScrollTo({ selector: '#' + anchor, duration: 240 });
     });
   },
 

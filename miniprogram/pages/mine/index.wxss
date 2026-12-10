@@ -219,11 +219,13 @@
 .record-empty-whistle { display: block; width: 32px; height: 32px; margin: 0 auto var(--sp-8); opacity: 0.5; }
 
 /* ── 查询次数与签到 ───────────────────────────────────── */
+.account-quota { margin-bottom: var(--sp-12); padding: var(--sp-4) var(--sp-12); background: var(--surface); border-radius: var(--radius-tray); }
+.account-quota .ui-disclosure { border-top: 1px solid var(--line); }
 .quota-summary { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-12); }
-.quota-summary-copy { flex: 1 1 0; min-width: 0; }
-.quota-summary .card-title { margin-bottom: var(--sp-2); }
+.quota-summary-copy { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-4) var(--sp-8); flex: 1 1 0; min-width: 0; }
+.quota-label { color: var(--text-2); font-size: var(--fs-sub); }
 .balance { color: var(--text); font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); }
-.quota-signin.btn { flex: none; }
+.quota-signin.btn { flex: none; background: var(--surface-top); }
 .signin-done { display: inline-flex; flex: none; align-items: center; gap: var(--sp-8); min-height: var(--tap); color: var(--text-3); font-size: var(--fs-sub); }
 .signin-done .ui-check { margin: 0 var(--sp-2) var(--sp-2); }
 .task { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-8); min-height: 52px; padding: var(--sp-4) 0; }

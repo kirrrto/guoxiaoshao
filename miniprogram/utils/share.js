@@ -100,7 +100,8 @@ function readMarketTarget(query) {
 
 // iOS WeChat left the Moments card blank for a code-package path that Android
 // showed. A copied user-data file is an ordinary local file on both platforms.
-const TIMELINE_FILE = 'gxs-share-logo-v1.png';
+// The filename includes the packaged image hash so an upgrade refreshes the disk cache.
+const TIMELINE_FILE = 'gxs-share-logo-c0319acbbb4d.png';
 let timelineImage = '';
 
 function timelineImagePath() {

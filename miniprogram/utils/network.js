@@ -3,6 +3,7 @@
  * while the phone is offline, and the visible page reloads once it reconnects.
  */
 let online = true;
+let networkLossCount = 0;
 let watching = false;
 const listeners = new Set();
 
@@ -10,6 +11,7 @@ function update(next) {
   if (next === online) return;
   const restored = next && !online;
   online = next;
+  if (!online) networkLossCount++;
   for (const listener of listeners) {
     try { listener(online, restored); } catch (e) { console.error('[gxs] network listener', e); }
   }
@@ -40,5 +42,6 @@ function subscribeNetwork(listener) {
 }
 
 function isOnline() { watch(); return online; }
+function getNetworkLossCount() { return networkLossCount; }
 
-module.exports = { subscribeNetwork, isOnline };
+module.exports = { subscribeNetwork, isOnline, getNetworkLossCount };

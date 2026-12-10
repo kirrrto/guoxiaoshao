@@ -1177,3 +1177,75 @@ test('the watch language editor uses each saved region’s notification capabili
   assert.deepEqual(rt.calls.filter(c => c.action === 'market.editWatch').map(c => c.payload.followId), ['US']);
   page.onUnload();
 });
+
+test('comparing two regions restores only stores explicitly chosen on this page and still validates the directory', async () => {
+  const { page, rt, handlers } = await setup();
+  const us = page.site();
+  const areaIndex = page.data.areas.findIndex((area, i) => i !== page.data.areaIndex && us.stores.filter(s => (s.stateEn || s.state) === area.id).length > 1);
+  assert.ok(areaIndex >= 0);
+  const choose = (field, value) => page.onChoice({ ...tap({ field }), detail: { value } });
+  choose('area', areaIndex); choose('store', 1);
+  const picked = page.store, area = page.data.area.id;
+  page.onMarket(tap({ market: 'JP' }));
+  choose('store', 1);
+  const japan = page.store;
+  page.onMarket(tap({ market: 'US' }));
+  assert.equal(page.store, picked); assert.equal(page.data.area.id, area);
+  page.onMarket(tap({ market: 'JP' })); assert.equal(page.store, japan);
+  const serve = handlers['market.catalog'];
+  handlers['market.catalog'] = () => ({ markets: serve().markets.map(site => site.code === 'US' ? { ...site, stores: site.stores.filter(s => s.storeNumber !== picked) } : site) });
+  await page.onPullDownRefresh();
+  page.onMarket(tap({ market: 'US' }));
+  assert.notEqual(page.store, picked);
+  assert.equal(page.store, us.stores[0].storeNumber);
+  assert.equal(rt.calls.filter(c => ['market.pickup', 'market.watch'].includes(c.action)).length, 0);
+});
+
+test('losing the network retires the regional stock receipt until the user makes a new query', async () => {
+  let change, reply;
+  const response = deferred();
+  const rt = runtime(async (action, p) => {
+    if (action === 'market.catalog') return { markets: MARKETS.map(site => ({ ...site, enabled: true })) };
+    if (action === 'user.bootstrap') return { identity: { userKey: 'A' }, membership: { active: true, planId: 'member_30d' }, quota: { balance: 2, queryCost: 1, revision: 1 }, settings: {} };
+    if (action === 'market.follows') return { follows: [] };
+    if (action === 'market.pickup') { if (reply) await reply; return receipt(p); }
+    assert.fail(action);
+  });
+  rt.wx.onNetworkStatusChange = fn => { change = fn; };
+  const page = rt.instance('pages/markets/index.js'); page.onLoad(); await page.onShow();
+  await page.onQuery(); assert.equal(page.data.receipt.tone, 'ok');
+  const originalTime = page.data.receipt.time;
+  change({ isConnected: false });
+  assert.equal(page.data.receipt.previous, true);
+  assert.equal(page.data.receipt.tone, 'muted');
+  assert.equal(page.data.receipt.time, originalTime);
+  change({ isConnected: true }); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.data.receipt.previous, true);
+  assert.equal(rt.calls.filter(c => c.action === 'market.pickup').length, 1);
+  reply = response.promise;
+  const pending = page.onQuery();
+  change({ isConnected: false }); change({ isConnected: true });
+  response.resolve(); await pending; await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.data.receipt.previous, true);
+  await page.onQuery(); assert.equal(page.data.receipt.tone, 'ok');
+  const requests = () => rt.calls.filter(c => c.action === 'market.pickup').length;
+  const beforeTabSwitch = requests();
+  page.onHide(); await page.onShow();
+  assert.equal(page.data.receipt.tone, 'ok', 'switching tabs without a network loss keeps the fresh result');
+  page.onHide();
+  change({ isConnected: false }); change({ isConnected: true });
+  await page.onShow();
+  assert.equal(page.data.receipt.tone, 'muted', 'a disconnect and reconnect on another tab retires cached stock');
+  assert.equal(page.data.receipt.previous, true);
+  assert.equal(requests(), beforeTabSwitch, 'returning to this tab never requests stock');
+  const delayed = deferred();
+  reply = delayed.promise;
+  const lateQuery = page.onQuery();
+  page.onHide();
+  change({ isConnected: false }); change({ isConnected: true });
+  await page.onShow(); delayed.resolve(); await lateQuery;
+  assert.equal(page.data.receipt.previous, true, 'a late response spanning a hidden disconnect stays historical');
+  assert.equal(requests(), beforeTabSwitch + 1);
+  await page.onQuery(); assert.equal(page.data.receipt.tone, 'ok', 'a new explicit check recovers normally');
+  page.onUnload();
+});

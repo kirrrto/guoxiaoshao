@@ -52,6 +52,15 @@
         <button wx:if="{{checkoutMessage || membership.active}}" class="btn btn-block mt" hover-class="ui-control-pressed" disabled="{{paymentBusy || paymentConfirming}}" bindtap="onReturnToQuery">{{i18n.t(ui,(checkoutMessage ? '重新确认配置与门店' : '返回查询'))}}</button>
       </view>
 
+      <view id="quota-card" class="account-quota">
+        <view class="quota-summary">
+          <view class="quota-summary-copy"><text class="quota-label">{{i18n.t(ui,'剩余查询次数')}}</text><text class="balance" aria-live="polite">{{quota.balance}}</text></view>
+          <button wx:if="{{!quota.signedInToday}}" class="btn btn-sm quota-signin" hover-class="ui-control-pressed" disabled="{{signing}}" bindtap="onSignin">{{i18n.t(ui,(signing ? '签到中…' : '每日签到'))}}</button>
+          <view wx:else class="signin-done"><view class="ui-check" aria-hidden="true"></view><text>{{i18n.t(ui,'今日已签到')}}</text></view>
+        </view>
+        <button wx:if="{{testReturnAvailable}}" class="ui-disclosure" hover-class="ui-control-pressed" bindtap="onReturnToTest"><text class="ui-disclosure-label">{{i18n.t(ui,'返回原测试')}}</text><view class="ui-chevron" aria-hidden="true"></view></button>
+      </view>
+
       <view wx:if="{{!membership.active && membership.expired}}" class="member-expired-note">{{i18n.m(ui,'已于 {0} 到期，监测与提醒停止；关注配置与次数仍保留。',[(membership.expiresText)])}}</view>
 
       <!-- 会员卡：未开通时是权益，已开通时是有效期与实际名额。 -->
@@ -262,17 +271,7 @@
       </view>
     </view>
 
-    <view id="quota-card" class="card quota-summary">
-      <view class="quota-summary-copy">
-        <view class="card-title">{{i18n.t(ui,'剩余查询次数')}}</view>
-        <view class="balance" aria-live="polite">{{quota.balance}}</view>
-      </view>
-      <button wx:if="{{!quota.signedInToday}}" class="btn btn-sm quota-signin {{signing ? 'disabled' : ''}}" hover-class="ui-control-pressed" disabled="{{signing}}" bindtap="onSignin">{{i18n.t(ui,(signing ? '签到中…' : '每日签到'))}}</button>
-      <view wx:else class="signin-done"><view class="ui-check" aria-hidden="true"></view><text>{{i18n.t(ui,'今日已签到')}}</text></view>
-    </view>
-
-    <view wx:if="{{testReturnAvailable || tasks.length}}" class="card card-list">
-      <button wx:if="{{testReturnAvailable}}" class="ui-disclosure" hover-class="ui-control-pressed" bindtap="onReturnToTest"><text class="ui-disclosure-label">{{i18n.t(ui,'返回原测试')}}</text><view class="ui-chevron" aria-hidden="true"></view></button>
+    <view wx:if="{{tasks.length}}" class="card card-list">
       <view wx:for="{{tasks}}" wx:key="id" class="task">
         <view class="task-copy"><text>{{i18n.t(ui,(item.title))}}</text></view>
         <button wx:if="{{item.claimable}}" class="ui-action" hover-class="ui-control-pressed" bindtap="onOpenPendingReward"><text class="ui-action-label">{{i18n.t(ui,'领取奖励')}}</text><view class="ui-chevron" aria-hidden="true"></view></button>

@@ -506,3 +506,43 @@ test('purchase and abandon consent stays open while the user reads, and is cance
     assert.equal(submitted, 1, action);
   }
 });
+
+
+test('explicit membership links from Follow open the account or available upgrade choices without a confirmation or payment', () => {
+  for (const active of [false, true]) {
+    const { rt, page } = account(active);
+    const follow = rt.instance('pages/follow/index.js');
+    follow.setData({ boot: { member: active } });
+    const destinations = [], anchors = [];
+    rt.wx.switchTab = options => { destinations.push(options.url); options.success(); options.complete(); };
+    rt.wx.pageScrollTo = options => anchors.push(options.selector);
+    page.pageVisible = true;
+    follow.onViewMembership();
+    page.consumePendingSection();
+    assert.deepEqual(destinations, ['/pages/mine/index']);
+    assert.deepEqual(anchors, [active ? '#membership-offer' : '#membership-card']);
+    assert.equal(page.data.membershipUpgradeOpen, true);
+    if (active) assert.equal(page.data.purchaseMode, 'upgrade');
+    assert.equal(rt.messages.length, 0);
+    assert.equal(rt.calls.length, 0);
+  }
+});
+
+test('failed membership navigation clears its focus and an unresolved order keeps its recovery controls', () => {
+  const { rt, page } = account(true);
+  const follow = rt.instance('pages/follow/index.js');
+  follow.setData({ boot: { member: true } });
+  rt.wx.switchTab = options => options.fail({ errMsg: 'fixture navigation failure' });
+  follow.onViewMembership();
+  assert.equal(rt.app.globalData.pendingMineSection, null);
+  assert.equal(rt.messages.length, 1);
+  rt.app.globalData.pendingMineSection = 'membership-offer';
+  page.setData({ paymentPendingId: 'original-order' });
+  page.pageVisible = true;
+  const anchors = [];
+  rt.wx.pageScrollTo = options => anchors.push(options.selector);
+  page.consumePendingSection();
+  assert.deepEqual(anchors, ['#membership-card']);
+  assert.equal(page.data.membershipUpgradeOpen, false);
+  assert.equal(rt.calls.length, 0);
+});

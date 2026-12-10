@@ -21,7 +21,7 @@ const COPY = {
     signin: '签到领取查询次数', signed: '今天已签到', dailyCap: '今日领取次数已达上限',
     balanceCap: '查询次数已达余额上限', signinUnknown: '签到结果尚未确认，可重试；同一天不会重复领取。',
     closed: '当前账号暂时无法查询此站点的库存。', empty: '查询后可查看所选门店的自提状态。',
-    current: '最近查询', previous: '上次有效结果', available: '可自提', unavailable: '暂不可自提',
+    observed: '库存观测时间', previous: '上次有效结果', available: '可自提', unavailable: '暂不可自提',
     pending: '尚未开放自提', ineligible: '此配置不支持自提', unknown: '暂无法查询',
     unavailableService: '暂时无法确认门店库存，请稍后重试。',
     waiting: '上次请求仍在处理，请稍后核对原查询。', sessionChanged: '账户已变化，请刷新后重试。',
@@ -46,7 +46,7 @@ const COPY = {
     signin: 'Check in for query credits', signed: 'Already checked in today', dailyCap: 'Daily credit limit reached',
     balanceCap: 'Credit balance limit reached', signinUnknown: 'Check-in is unconfirmed. Retry safely. Credits are awarded once per day.',
     closed: 'Pickup checks are currently unavailable for your account in this region.', empty: 'Check this store to see pickup availability.',
-    current: 'Last checked', previous: 'Last known result', available: 'Available for pickup', unavailable: 'Not available for pickup',
+    observed: 'Stock observed', previous: 'Last known result', available: 'Available for pickup', unavailable: 'Not available for pickup',
     pending: 'Pickup not yet open', ineligible: 'Ineligible for pickup', unknown: 'Status unavailable',
     unavailableService: 'Could not confirm pickup availability. Try again later.',
     waiting: 'Your previous request is still processing. Check it again shortly.', sessionChanged: 'Your account changed. Refresh and try again.',
@@ -213,7 +213,7 @@ function receiptView(snapshot, store, lang, now = Date.now(), previousOnly = fal
   const c = COPY[lang];
   const previous = previousOnly || snapshot.supersededByFailure || observation(observedAt, now, leadMs).stale;
   return { status: c[status] || c.unknown, tone: previous ? 'muted' : status === 'available' ? 'ok' : status === 'pending' ? 'warn' : 'muted',
-    time: localTime(observedAt, store.timeZone), timeLabel: previous ? c.previous : c.current,
+    time: localTime(observedAt, store.timeZone),
     previous, store: store.label };
 }
 

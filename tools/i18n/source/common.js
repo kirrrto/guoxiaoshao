@@ -1,4 +1,9 @@
 module.exports = {
+  '更新果小哨图标，从「小哨」可以直接查看会员套餐。': 'A refreshed whistle icon and direct access to membership plans from My Watches.',
+  '选择门店': 'Choose stores',
+  '选门店与签到更方便': 'Easier store selection and check-in',
+  '首页选配可直接跳到门店，查询次数和签到移到了「我的」顶部。': 'Jump to store selection on the home screen. Credits and check-in are now at the top of Account.',
+  '比较其他站点时会记住本次手选的门店，断网后的库存会标为上次结果。': 'Compare regions without reselecting stores. If you go offline, stock is marked as the last known result.',
   '站点选配与提醒恢复': 'Regional selections and reminder recovery',
   '版本记录 · 2026-12-10': 'Version record · 2026-12-10',
   '其他站点可以先选商品和门店。网络不稳时会保留已选配置，再次打开也更省流量。': 'Choose regional products and stores while your account loads. Your selection stays on screen during network issues, and reopening the page uses less data.',

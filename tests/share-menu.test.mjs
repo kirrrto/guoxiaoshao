@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -89,16 +90,29 @@ test('share menus come from the page handlers, not an invalid page json key', ()
   }
 });
 
-test('Moments cards use a copied local logo file, which iOS shows, and copy it only once', () => {
-  const rt = runtime(); const files = new Map(); let copies = 0;
-  rt.wx.env = { USER_DATA_PATH: 'wxfile://usr' };
-  rt.wx.getFileSystemManager = () => ({
-    accessSync: target => { if (!files.has(target)) throw Error('no such file'); },
-    copyFileSync: (source, target) => { copies++; assert.equal(source, '/images/brand/logo-mint-144.png'); files.set(target, source); },
-  });
-  const local = rt.load('utils/share.js');
-  assert.equal(local.shareTimeline().imageUrl, 'wxfile://usr/gxs-share-logo-v1.png');
-  assert.equal(local.shareTimeline().imageUrl, 'wxfile://usr/gxs-share-logo-v1.png');
+test('Moments cards replace the cached legacy mark and reuse the new logo across launches', () => {
+  const files = new Map([['wxfile://usr/gxs-share-logo-v1.png', 'old logo']]);
+  const bytes = fs.readFileSync(path.join(miniprogramRoot, share.IMAGE));
+  const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+  const expected = `wxfile://usr/gxs-share-logo-${digest}.png`;
+  let copies = 0;
+  function launch() {
+    const rt = runtime();
+    rt.wx.env = { USER_DATA_PATH: 'wxfile://usr' };
+    rt.wx.getFileSystemManager = () => ({
+      accessSync: target => { if (!files.has(target)) throw Error('no such file'); },
+      copyFileSync: (source, target) => {
+        assert.equal(source, '/' + share.IMAGE);
+        copies++;
+        files.set(target, bytes);
+      },
+    });
+    return rt.load('utils/share.js');
+  }
+  const first = launch();
+  assert.equal(first.shareTimeline().imageUrl, expected);
+  assert.equal(first.shareTimeline().imageUrl, expected);
+  assert.equal(launch().shareTimeline().imageUrl, expected);
+  assert.equal(files.get(expected), bytes);
   assert.equal(copies, 1);
-  assert.ok(fs.existsSync(path.join(miniprogramRoot, share.IMAGE)), 'the packaged logo exists');
 });

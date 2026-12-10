@@ -84,23 +84,23 @@
         <view>{{store.label}}</view><view class="market-meta">{{alertTime}}</view>
       </view>
       <view wx:if="{{accountReady && (!catalogError || receipt) && (product.querySupported || pending) && (!queryPassRequired || networkOffline || receipt || queryError || billingText)}}" id="market-result" class="card markets-result {{!enabled || receipt || queryError || busyHere ? '' : 'markets-result--empty'}}" aria-live="polite">
-        <view class="card-title">{{c.results}}</view>
+        <view class="{{receipt ? 'market-meta' : 'card-title'}}">{{receipt && receipt.previous ? c.previous : c.results}}</view>
         <block wx:if="{{!catalogError && !enabled && !pending && (!queryPassRequired || networkOffline)}}">
           <view class="market-closed">{{c.closed}}</view>
           <button class="ui-action mt" bindtap="onPullDownRefresh">{{c.refreshed}}</button>
         </block>
         <view wx:if="{{queryError}}" class="market-issue">{{queryError}}</view>
         <view wx:if="{{receipt}}" class="ui-reveal">
-          <view class="market-result-status {{receipt.tone === 'ok' ? 'market-result-status--ok' : ''}}"><view wx:if="{{receipt.tone === 'ok' && enabled && !networkOffline}}" class="ui-live-dot" aria-hidden="true" /><text>{{receipt.previous ? receipt.timeLabel + ' · ' : ''}}{{receipt.status}}</text></view>
+          <view class="market-result-status {{receipt.tone === 'ok' ? 'market-result-status--ok' : ''}}"><view wx:if="{{receipt.tone === 'ok' && enabled && !networkOffline}}" class="ui-live-dot" aria-hidden="true" /><text>{{receipt.status}}</text></view>
           <view class="market-product-line ui-stagger-item">
             <block wx:if="{{product.imageDisplayUrl}}">
               <view wx:for="{{[receipt.time + '|' + (product.partNumber || product.id)]}}" wx:for-item="enterKey" wx:for-index="enterIdx" wx:key="*this" class="product-tile market-product-tile ui-product-enter">
                 <image src="{{product.imageDisplayUrl}}" mode="aspectFit" aria-hidden="true" data-src="{{product.imageDisplayUrl}}" binderror="onProductImageError" />
               </view>
             </block>
-            <view class="market-product-copy"><view>{{product.label}}</view><view>{{receipt.store}}</view></view>
+            <view class="market-product-copy"><view class="market-receipt-store">{{receipt.store}}</view><view class="market-meta">{{product.label}}</view></view>
           </view>
-          <view class="market-meta">{{receipt.previous ? '' : receipt.timeLabel + ' · '}}{{receipt.time}}</view>
+          <view class="market-meta market-time">{{c.observed}} · {{receipt.time}}</view>
         </view>
         <view wx:elif="{{enabled && !queryError}}" class="market-meta mt">{{busyHere ? c.checking : c.empty}}</view>
         <view wx:if="{{billingText}}" class="market-meta mt">{{billingText}}</view>

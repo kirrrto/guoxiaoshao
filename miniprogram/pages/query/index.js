@@ -155,7 +155,8 @@ Page(require('../../utils/language').page('query', {
     sheetVisible: false,
     draftValue: null,
     draftDirty: false,
-    draftSummary: '',
+    draftNeedsProduct: true,
+    draftNeedsStore: true,
     querying: false,
     selectionQueryPending: false,
     limitedQueryRecovery: false,
@@ -948,17 +949,27 @@ Page(require('../../utils/language').page('query', {
     this.onSelectionInteraction();
     this.draftSelection = null;
     this.draftBaseline = targetKey(this.selection);
-    this.setData({ sheetVisible: true, draftDirty: false,
+    this.setData({
+      sheetVisible: true, draftDirty: false, draftNeedsProduct: !this.data.selectionSummary,
+      draftNeedsStore: !this.selection.storeNumbers.length,
       draftValue: { partNumber: this.selection.partNumber, storeNumbers: this.selection.storeNumbers.slice() },
-      draftSummary: this.data.selectionSummary ? this.data.selectionSummary.title : '选好配置与门店后保存，不会立即查询' });
+    });
   },
 
   onDraftChange(e) {
     if (!this.data.sheetVisible) return;
     this.draftSelection = e.detail;
-    const product = e.detail.product;
-    this.setData({ draftDirty: targetKey(e.detail) !== this.draftBaseline,
-      draftSummary: product ? `${product.title} · ${e.detail.storeNumbers.length} 家门店` : '请选择具体配置' });
+    this.setData({
+      draftDirty: this.draftHasChanges(e.detail), draftNeedsProduct: !e.detail.product,
+      draftNeedsStore: !e.detail.storeNumbers.length,
+    });
+  },
+
+  draftHasChanges(selection) {
+    const picker = this.draftBaseline === '|' && this.selectComponent?.('#query-target-picker');
+    const baseline = picker && picker.initialPartNumber
+      ? targetKey({ partNumber: picker.initialPartNumber }) : this.draftBaseline;
+    return targetKey(selection) !== baseline;
   },
 
   readDraftSelection() {
@@ -968,7 +979,7 @@ Page(require('../../utils/language').page('query', {
 
   onRequestCloseSelection() {
     const sheet = typeof this.selectComponent === 'function' && this.selectComponent('#query-config-sheet');
-    if (sheet && typeof sheet.requestClose === 'function') sheet.requestClose(targetKey(this.readDraftSelection()) !== this.draftBaseline);
+    if (sheet && typeof sheet.requestClose === 'function') sheet.requestClose(this.draftHasChanges(this.readDraftSelection()));
   },
 
   onCloseSelection() {
@@ -979,6 +990,14 @@ Page(require('../../utils/language').page('query', {
   onDoneSelection() {
     const selection = this.readDraftSelection();
     const details = selectionDetails(selection, this.catalog, this.data.boot ? this.data.boot.maxStores || 3 : 3);
+    if (details.summary && !selection.storeNumbers.length) {
+      const sheet = this.selectComponent?.('#query-config-sheet');
+      const picker = this.selectComponent?.('#query-target-picker');
+      if (sheet && picker && typeof sheet.revealSection === 'function') {
+        sheet.revealSection(picker, '.picker-store-heading', '.picker-current-summary');
+        return;
+      }
+    }
     const patch = this.selectionView(selection);
     if (!details.validScope) return toast('请选择具体配置及有效门店');
     this.onPickerChange({ detail: selection });

@@ -8,6 +8,16 @@
 // Keep technical details and complete acceptance records in release documents.
 const RELEASE_NOTES = [
   {
+    version: '4.0.8',
+    title: '选门店与签到更方便',
+    dateText: '版本记录 · 2026-12-10',
+    highlights: [
+      '首页选配可直接跳到门店，查询次数和签到移到了「我的」顶部。',
+      '更新果小哨图标，从「小哨」可以直接查看会员套餐。',
+      '比较其他站点时会记住本次手选的门店，断网后的库存会标为上次结果。',
+    ],
+  },
+  {
     version: '4.0.7',
     title: '站点选配与提醒恢复',
     dateText: '版本记录 · 2026-12-10',

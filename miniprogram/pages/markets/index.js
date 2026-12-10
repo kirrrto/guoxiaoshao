@@ -5,6 +5,7 @@ const { decodeMarketCatalog } = require('../../utils/market-catalog');
 const { plausibleObservation, reasonCode } = require('../../utils/format');
 const { bootstrapNow, observationLeadMs, syncServerClock, observeServerTime, getBootstrap, currentQuotaOwner, publishQueryBalance, publishQuota, currentQuota, subscribeQuota } = require('../../utils/store');
 const { readSession, writeSession } = require('../../utils/session');
+const { getNetworkLossCount } = require('../../utils/network');
 const operation = require('../../utils/operation');
 const { syncTabBar, releaseTabBar } = require('../../utils/tab-bar');
 const { shareAppMessage, shareTimeline, readMarketTarget } = require('../../utils/share');
@@ -39,6 +40,7 @@ Page(require('../../utils/language').page('markets', {
   onLoad(options = {}) {
     this.failedImages = new Set();
     this.optionCache = new Map();
+    this.chosenStores = new Map();
     this.revision = 0;
     this.scope = 0;
     this.lang = language.getLanguage();
@@ -57,6 +59,9 @@ Page(require('../../utils/language').page('markets', {
     this.visit = (this.visit || 0) + 1;
     this.visible = true;
     syncTabBar(this, ROUTE);
+    // Hidden tabs miss live callbacks. The latest network state alone cannot distinguish a reconnect.
+    if (this.networkLossCountAtHide != null && this.networkLossCountAtHide !== getNetworkLossCount()) this.onNetworkLost();
+    this.networkLossCountAtHide = null;
     if (getApp().globalData.pendingMarketTarget) {
       this.launchTarget = getApp().globalData.pendingMarketTarget;
       getApp().globalData.pendingMarketTarget = null;
@@ -66,6 +71,7 @@ Page(require('../../utils/language').page('markets', {
     return this.refresh();
   },
   onHide() {
+    this.networkLossCountAtHide = getNetworkLossCount();
     this.visible = false;
     this.queryPassPrompt = null;
     this.editingWatch = this.watchConfirmation = null;
@@ -82,6 +88,11 @@ Page(require('../../utils/language').page('markets', {
   },
   onShareAppMessage() { return shareAppMessage(ROUTE); },
   onShareTimeline() { return shareTimeline(); },
+  onNetworkLost() {
+    if (this.snapshot) this.snapshot.supersededByFailure = true;
+    if (this.queryToken) this.queryToken.connectionInterrupted = true;
+    this.paint();
+  },
   onNetworkRestored() { if (this.visible) return this.refresh(true); },
   async onPullDownRefresh() {
     try { await this.refresh(true); }
@@ -114,6 +125,7 @@ Page(require('../../utils/language').page('markets', {
       return;
     }
     if (this.owner && this.owner !== boot.identity.userKey) {
+      this.chosenStores.clear();
       this.clearTarget();
       this.signinToken = this.signinOutcome = null;
       this.queryToken = this.watchToken = this.watchConfirmation = null;
@@ -200,13 +212,13 @@ Page(require('../../utils/language').page('markets', {
     }
     return this.optionCache.get(key);
   },
-  applySelection(target, preferredProductId) {
+  applySelection(target, preferredProductId, preferredStoreId) {
     if (!this.sites) return;
     const requested = target && this.sites.find(site => site.code === target.market);
     const site = requested || this.site() || this.sites.find(item => item.enabled) || this.sites[0];
     const fromLink = Boolean(requested && (target.partNumber || target.storeNumber));
     const prevKey = this.targetKey();
-    if (site.code !== this.market) { this.part = preferredProductId || ''; this.store = ''; }
+    if (site.code !== this.market) { this.part = preferredProductId || ''; this.store = preferredStoreId || ''; }
     this.market = site.code;
     const options = this.optionsFor(site, this.lang);
     const matchedProduct = options.byId.get(fromLink ? target.partNumber : this.part);
@@ -383,7 +395,7 @@ Page(require('../../utils/language').page('markets', {
     confirmTap();
     const previous = this.site()?.products.find(row => (row.partNumber || row.id) === this.part);
     const match = matchRegionalProduct(previous, destination.products);
-    this.applySelection({ market: code }, match.id);
+    this.applySelection({ market: code }, match.id, this.chosenStores.get(code));
     this.selectionChanged = match.exact === false;
     this.rememberMarket();
     this.paint();
@@ -397,6 +409,7 @@ Page(require('../../utils/language').page('markets', {
     this.launchTarget = null;
     this.chosenMarket = true;
     this[field] = id;
+    if (field === 'store') this.chosenStores.set(this.market, id);
     this.clearTarget();
     this.paint();
   },
@@ -491,7 +504,7 @@ Page(require('../../utils/language').page('markets', {
       if (response.ok && row && STOCK_STATES.includes(row.status)
         && plausibleObservation(row.observedAt, bootstrapNow(this.boot), observationLeadMs(this.boot))) {
         this.snapshot = { status: row.status, observedAt: row.observedAt,
-          supersededByFailure: this.catalogFailureRevision !== token.catalogFailureRevision,
+          supersededByFailure: Boolean(token.connectionInterrupted || this.data.networkOffline || this.catalogFailureRevision !== token.catalogFailureRevision),
           requiresAccountAccess: !site.enabled && response.replayed !== true };
       } else {
         this.queryError = messageKey(responseReason || rowReason);

@@ -22,7 +22,6 @@ const SS = 4;
 // #008F59: 4.14:1 on white, 3.80:1 on #F2F6F4, 3.81:1 on #1B251F.
 // Keep the existing brand asset separate from functional icon contrast.
 const ACTIVE = [0x00, 0x8f, 0x59];
-const BRAND_GREEN = [0x00, 0xc3, 0x75];
 const PASS_GOLD = [0xea, 0xcb, 0x85];
 const INACTIVE = [0x6c, 0x81, 0x79];
 
@@ -66,11 +65,10 @@ const whistle = union(
   segment(69, 23, 75, 18, 4),
 );
 
+// The branded follow tab is exported by prepare-logo.mjs.
 const ICONS = {
   // 查询：放大镜
   query: union(ring(35, 35, 19, 7), segment(48, 48, 67, 67, 8)),
-  // 小哨：口哨，与页面提醒图形共用同一形状。
-  follow: whistle,
   // 其他站点图标的经线与赤道。
   markets: union(ring(40.5, 40.5, 27, 6), segment(15, 40.5, 66, 40.5, 5),
     subtract((x, y) => Math.hypot((x - 40.5) / 14, (y - 40.5) / 27) <= 1,
@@ -217,9 +215,7 @@ for (const [name, shape] of Object.entries(UI_ICONS)) {
 
 const brandDir = path.join(root, 'miniprogram', 'images', 'brand');
 fs.mkdirSync(brandDir, { recursive: true });
-fs.writeFileSync(path.join(brandDir, 'whistle-green.png'), png(render(whistle, BRAND_GREEN)));
-console.log('wrote brand/whistle-green.png');
-// 会员卡水印：同一口哨图形的 3 倍栅格（243px），金色取自会员版标志。
+// 会员卡水印：保留原会员口哨图形的 3 倍栅格（243px），金色取自会员版标志。
 // 透明度由样式控制，图形本身不含渐变或阴影。
 fs.writeFileSync(path.join(brandDir, 'whistle-pass.png'), png(render(whistle, PASS_GOLD, 3), 3));
 console.log('wrote brand/whistle-pass.png');

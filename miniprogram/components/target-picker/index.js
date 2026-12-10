@@ -108,6 +108,8 @@ Component(require('../../utils/language').component('target-picker', {
             product: null, selectedStores: [], imageFailed: false, officialConfiguration: null, configurationsExpanded: false, configurationLinkError: '', selectionNote: this.emptyCatalogNote() });
         } else this.selectCategory(0, true);
         if (previous) this.applyValue(previous); else { this.selectCity(0); this.updateSearchResults(); this.emit(); }
+        // A newly opened empty form previews the first SKU before the user edits anything.
+        if (!this.initialPartNumber && this.read('product')) this.initialPartNumber = this.read('product').partNumber;
       });
     },
     onValue(value) {
