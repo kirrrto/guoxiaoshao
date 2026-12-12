@@ -68,10 +68,13 @@ try {
             const check = element.querySelector('.choice-check');
             if (check && text.right > check.getBoundingClientRect().left - 1) issues.push(`Label touches selection mark: ${label.textContent}`);
           }
-          for (const [items, columns] of [[categories, 3], [memories, 3], [capacities, 3], [colors, 2]]) {
+          const columnsFor = items => items.length === 2 ? 2 : items.length === 4 ? (innerWidth >= 375 && innerWidth < 900 ? 4 : 2) : 3;
+          for (const [items, columns] of [[categories, 3], [memories, columnsFor(memories)], [capacities, columnsFor(capacities)], [colors, 2]]) {
             for (let i = 1; i < items.length; i++) {
               if (Math.abs(items[i].width - items[0].width) > .6) issues.push('Unequal choice widths');
               if (i % columns && Math.abs(items[i].y - items[i - 1].y) > .6) issues.push('Choice row is not aligned');
+              if (i % columns && Math.abs(items[i].height - items[i - 1].height) > .6) issues.push('Unequal heights in choice row');
+              if (i >= columns && (Math.abs(items[i].x - items[i - columns].x) > .6 || items[i].y < items[i - columns].y + items[i - columns].height - .6)) issues.push('Choice column is not aligned');
             }
           }
           // Changing selected styling must never resize/reposition any option.

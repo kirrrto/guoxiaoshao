@@ -74,6 +74,49 @@ test('manual plan selection is preserved across subsequent boot refreshes', () =
   assert.equal(page.data.selectedPlanId, 'member_7d');
 });
 
+test('switching plans patches the price, terms and benefits together without resending the account', () => {
+  const { page, rt } = createMinePage();
+  const patches = [];
+  const setData = page.setData;
+  page.setData = (patch, done) => { patches.push(patch); setData(patch, done); };
+  const choose = planId => page.onSelectMemberProduct({ currentTarget: { dataset: { planId } } });
+  choose('member_30d');
+  const updates = patches.filter(patch => patch.selectedPlanId);
+  assert.equal(updates.length, 1);
+  const [patch] = updates;
+  assert.equal(patch['boot.memberProduct'].planId, patch.selectedPlanId);
+  assert.equal(patch['boot.memberProduct'].limitConfigs, 4);
+  assert.equal(patch['boot.priceText'], '¥14.99');
+  assert.equal(patch['boot.paymentReady'], true);
+  assert.ok(patch['boot.purchaseNotice']);
+  assert.ok(patches.every(item => !item.boot && !item['boot.memberProducts']));
+  const count = patches.length;
+  choose('member_30d');
+  assert.equal(patches.length, count, 'the active plan is already selected');
+  assert.equal(rt.calls.length, 0);
+});
+
+test('an estimate never suggests a paid plan is free and uses the server duration', () => {
+  const { page } = createMinePage({ customProducts: [
+    { ...products[0], days: 10, priceFen: 105 },
+    { ...products[2], priceFen: 1 },
+  ] });
+  assert.equal(page.data.boot.memberProduct.priceText, '¥0.01');
+  assert.equal(page.data.boot.memberProduct.dailyPriceText, '');
+  page.onSelectMemberProduct({ currentTarget: { dataset: { planId: 'member_7d' } } });
+  assert.equal(page.data.boot.memberProduct.dailyPriceText, '约 ¥0.11 / 天');
+  assert.equal(page.data.boot.priceText, '¥1.05');
+});
+
+test('a closed shop does not advertise a disabled plan or its daily estimate', () => {
+  const { page } = createMinePage({ customProducts: products.map(item => ({ ...item, enabled: false, paymentReady: false })) });
+  assert.equal(page.data.showPurchaseShop, false);
+  assert.equal(page.data.displayMemberProducts.length, 0);
+  const wxml = fs.readFileSync(new URL('../miniprogram/pages/mine/index.wxml', import.meta.url), 'utf8');
+  assert.match(wxml, /wx:elif="{{showPurchaseShop && boot\.paymentReady && displayMemberProducts\.length && !paymentPendingId[^"]*" class="member-pass member-vip-offer"/);
+  assert.match(wxml, /wx:if="{{selectedPlanId === item\.planId && boot\.paymentReady && item\.dailyPriceText}}"/);
+});
+
 test('active member identity distinguishes upgradeable weekly pass from highest-tier annual pass', () => {
   const weekly = createMinePage({ active: true, planId: 'member_7d', enhanced: false });
   assert.equal(weekly.page.data.canUpgradeMembership, true);

@@ -301,6 +301,7 @@ Page(require('../../utils/language').page('follow', {
     follows: [],
     otherMarketCount: 0,
     selectedFollowId: '',
+    pickupJumpId: '',
     followsLoaded: false,
     limits: { maxFollows: 3, maxStoresPerFollow: 3 },
     editing: false,
@@ -822,7 +823,7 @@ Page(require('../../utils/language').page('follow', {
       getApp().globalData.handledAlerts = [];
       this.invalidateFollowRead();
       this.editorSelection = null;
-      this.setData({ follows: [], otherMarketCount: 0, selectedFollowId: '', followsLoaded: false, editing: false, saving: false, followBusyId: '', followActionId: '', followActionError: '',
+      this.setData({ follows: [], otherMarketCount: 0, selectedFollowId: '', pickupJumpId: '', followsLoaded: false, editing: false, saving: false, followBusyId: '', followActionId: '', followActionError: '',
         activation: null, authorizationOpen: false, authorizationFeedback: '', refreshing: false, refreshError: null, alert: null, alertBusy: false });
     }
     this.accountSnapshot = boot;
@@ -922,6 +923,12 @@ Page(require('../../utils/language').page('follow', {
     const tip = readiness.code === 'ready' ? creditBoostTip(this.data.subscription || {}) : '';
     const monitored = this.data.follows.filter(follow => canRemind(boot) && follow.status === 'active' && !follow.latestRestricted)
       .flatMap(follow => follow.stores || []).filter(store => !store.limitPaused);
+    // Keep the list stable even as new samples arrive. A shortcut is useful
+    // only if the first fresh, active pickup is below another configuration.
+    const firstPickup = canRemind(boot) && this.data.follows.length > 1
+      ? this.data.follows.findIndex(row => row.status === 'active' && row.hasAvailable && !row.limitPaused && !row.latestRestricted)
+      : -1;
+    const pickupJumpId = firstPickup > 0 ? this.data.follows[firstPickup].followId : '';
     const delayed = monitored.filter(store => ['stale', 'unknown'].includes(store.observationState)).length;
     const awaiting = monitored.filter(store => store.observationState === 'missing').length;
     const stockOverview = delayed ? { label: '库存更新有延迟', tone: 'warn', detail: `${delayed} 项门店结果待更新，已保留上次结果。` }
@@ -929,10 +936,10 @@ Page(require('../../utils/language').page('follow', {
     const primaryTopUp = !(readiness.ready && Number(this.data.subscription.credits) > 3)
       || Boolean(readiness.code === 'low_credit' && this.data.subscription.soldoutChosen && !consent.soldoutBlocked);
     const detail = readinessTaskDetail(readiness);
-    if (this.data.primaryTopUp !== primaryTopUp || this.data.creditBoostTip !== tip || this.data.readinessTaskDetail !== detail
+    if (this.data.pickupJumpId !== pickupJumpId || this.data.primaryTopUp !== primaryTopUp || this.data.creditBoostTip !== tip || this.data.readinessTaskDetail !== detail
       || JSON.stringify(this.data.readiness) !== JSON.stringify(readiness)
       || JSON.stringify(this.data.stockOverview) !== JSON.stringify(stockOverview)) {
-      this.setData({ readiness, stockOverview, readinessTaskDetail: detail, creditBoostTip: tip, primaryTopUp });
+      this.setData({ readiness, stockOverview, pickupJumpId, readinessTaskDetail: detail, creditBoostTip: tip, primaryTopUp });
     }
     this.refreshActivation();
   },
@@ -1308,17 +1315,38 @@ Page(require('../../utils/language').page('follow', {
     if (!started && app.globalData.pendingSharedTarget === target) app.globalData.pendingSharedTarget = previousTarget;
   },
 
+  onLocatePickup() {
+    if (this.pageRetired || !this.visible || this.data.editing || this.data.saving || this.data.networkOffline
+      || !this.data.pickupJumpId || typeof wx.pageScrollTo !== 'function') return;
+    const id = this.data.pickupJumpId;
+    this.refreshFollowPresentation();
+    const index = this.data.follows.findIndex(row => row.followId === id && row.hasAvailable && row.status === 'active');
+    if (index < 0 || !canRemind(this.data.boot)) return toast('这条记录已过期，当前取货情况待确认');
+    wx.pageScrollTo({ selector: '#follow-entry-' + index, duration: 220 });
+  },
+
   onPickupInfo(e) {
-    if (this.pageRetired) return;
+    if (this.pageRetired || this.visible === false) return;
     const follow = this.data.follows.find(item => item.followId === e.currentTarget.dataset.id);
     if (!follow) return;
     const current = presentFollow(follow, this.data.boot || {}, this.catalog, this.data.collector, this.pageNow());
     if (follow.status === 'limit_paused') return toast('当前套餐名额不足，配置已保留；可升级月卡或年卡恢复');
     const stores = current.stores.filter(store => !store.limitPaused && store.observationState === 'fresh' && store.status === 'available');
     this.refreshFollowPresentation();
-    if (!stores.length) return toast('这条记录已过期，当前取货情况待确认');
-    languageUI.modal({ title: '最近观测可取货', content: `${follow.productTitle}\n${stores.map(store => `${store.storeLabel}\n观测 ${store.observedText}${typeof store.quote === 'string' && store.quote ? '\n' + store.quote : ''}`).join('\n\n')}\n\n库存可能变化，请在 Apple Store App 或官网确认。`, confirmText: '复制配置', cancelText: '返回', success: result => {
-      if (result.confirm && !this.pageRetired) wx.setClipboardData({ data: `${follow.productTitle}\n型号：${follow.partNumber}\n门店：${stores.map(store => store.storeLabel).join('、')}`, success: () => toast('已复制型号和门店'), fail: () => toast('复制失败，请重试') });
+    if (!current.hasAvailable || !stores.length) return toast('这条记录已过期，当前取货情况待确认');
+    const title = follow.productTitle || [current.cardTitle, current.cardSubtitle].filter(Boolean).join(' ') || follow.partNumber;
+    const account = this.accountEpoch;
+    languageUI.modal({ title: '最近观测可取货', content: `${title}\n${stores.map(store => `${store.storeLabel}\n观测 ${store.observedText}${typeof store.quote === 'string' && store.quote ? '\n' + store.quote : ''}`).join('\n\n')}\n\n库存可能变化，请在 Apple Store App 或官网确认。`, confirmText: '复制配置', cancelText: '返回', success: result => {
+      if (!result.confirm || this.pageRetired || this.visible === false || this.accountEpoch !== account) return;
+      // The modal can remain open past the observation deadline. Never copy an
+      // expired or silently changed store list under the original product.
+      this.refreshFollowPresentation();
+      const row = this.data.follows.find(item => item.followId === follow.followId && item.partNumber === follow.partNumber);
+      if (!row?.hasAvailable || stores.some(store => !row.stores.some(item => item.storeNumber === store.storeNumber
+        && !item.limitPaused && item.observationState === 'fresh' && item.status === 'available'))) {
+        return toast('这条记录已过期，当前取货情况待确认');
+      }
+      wx.setClipboardData({ data: `${title}\n型号：${follow.partNumber}\n门店：${stores.map(store => store.storeLabel).join('、')}`, success: () => toast('已复制型号和门店'), fail: () => toast('复制失败，请重试') });
     } });
   },
 

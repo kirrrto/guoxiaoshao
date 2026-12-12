@@ -189,7 +189,7 @@ try {
       return { viewport: width, scrollWidth: document.documentElement.scrollWidth, bodyHeight: document.body.scrollHeight, overflow, clippedText, images, alternativeGeometry, alternativeLayoutErrors, calendarLayoutErrors };
     });
     if (item.page === 'markets') {
-      metrics.marketLayoutErrors = await page.evaluate(({ expectImage, expectPassInfo }) => {
+      metrics.marketLayoutErrors = await page.evaluate(({ expectImage, expectPassInfo, expectedCategory }) => {
         const errors = [];
         const bounds = selector => document.querySelector(selector)?.getBoundingClientRect();
         const controls = bounds('.markets-controls'), details = bounds('.markets-details');
@@ -201,6 +201,16 @@ try {
         }
         if (document.querySelectorAll('.markets-region').length !== 4 || document.querySelectorAll('.markets-region--selected').length !== 1) {
           errors.push('Exactly one of the four regions must be selected');
+        }
+        const categories = document.querySelector('.market-categories');
+        const expectedLabel = document.querySelector('.markets-page .page-title')?.textContent.trim() === 'Regional stores' ? 'Category' : '产品类别';
+        if (categories?.getAttribute('aria-label') !== expectedLabel) errors.push('Category selector lacks its localized accessible name');
+        const selected = categories?.querySelectorAll('button.market-category--selected[aria-pressed="true"]');
+        if (selected?.length !== 1 || (expectedCategory && selected[0].textContent.trim() !== expectedCategory)) errors.push('Incorrect selected regional category');
+        for (const options of document.querySelectorAll('.market-options')) {
+          if (!options.getAttribute('aria-label') || options.querySelectorAll('button.market-option--selected[aria-pressed="true"]').length !== 1) {
+            errors.push('Each finish or storage control must identify its group and current choice');
+          }
         }
         const tile = document.querySelector('.markets-editor .market-product-tile');
         if (Boolean(tile) !== expectImage) errors.push('Product tile must match available artwork');
@@ -214,12 +224,13 @@ try {
         if (tile && !tile.querySelector('img')) errors.push('Empty regional product tile');
         const passInfo = document.querySelector('button[data-preview-action="onQueryPassInfo"]');
         if (Boolean(passInfo) !== expectPassInfo || passInfo?.disabled) errors.push('The monthly or annual access prompt must be tappable only in its members-only scenario');
-        for (const control of document.querySelectorAll('.markets-page button, .market-field')) {
+        for (const control of document.querySelectorAll('.markets-page button, .market-field, .market-model')) {
           const rect = control.getBoundingClientRect();
           if (rect.width < 43.99 || rect.height < 43.99) errors.push('Undersized control: ' + control.textContent.trim());
         }
         return errors;
-      }, { expectImage: item.expectedMarketImage ?? true, expectPassInfo: item.expectedQueryPassPrompt === true });
+      }, { expectImage: item.expectedMarketImage ?? true, expectPassInfo: item.expectedQueryPassPrompt === true,
+        expectedCategory: ({ 'hk-mac': 'Mac', 'jp-ipad': 'iPad' })[item.scenario] });
     }
     if (item.page === 'admin') {
       metrics.operatorControlErrors = await page.evaluate(saving => {

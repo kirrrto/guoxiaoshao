@@ -55,9 +55,11 @@ function presentMemberProduct(item) {
   const includesOtherSites = ['member_30d', 'member_365d'].includes(item.planId);
   const siteScopeText = includesOtherSites ? '可查阅' : '不含';
   const watchScope = includesOtherSites ? '其他站点可查阅' : '可关注中国大陆门店';
+  const dailyFen = Math.round(item.priceFen / item.days);
   return { ...item, priceText: fmt.fen(item.priceFen), standardPriceText: discounted ? fmt.fen(item.standardPriceFen) : '',
     promotionText: discounted ? '优惠价' : '',
-    dailyPriceText: `约 ¥${(item.priceFen / item.days / 100).toFixed(2)} / 天`,
+    // Only show a daily estimate when it can be expressed as a positive amount.
+    dailyPriceText: dailyFen > 0 ? `约 ${fmt.fen(dailyFen)} / 天` : '',
     benefitText, includesOtherSites, limitConfigs, limitStores, siteScopeText,
     coreBenefits: [benefitText, '库存查询不扣次，含开售 30 天内新品', watchScope],
     benefitShort: productBenefit(item, true),
@@ -696,9 +698,11 @@ Page(require('../../utils/language').page('mine', {
       return;
     }
     const availability = paymentAvailability(selected, wx);
-    this.setData({ selectedPlanId: selected.planId, boot: { ...boot, memberProduct: selected,
-      priceText: fmt.fen(selected.priceFen), purchaseNotice: purchaseNotice(selected),
-      paymentReady: availability.ready, paymentReason: availability.reason, paymentCode: availability.code },
+    // A plan change is one render. Keep account data, other plans and alert
+    // settings out of the bridge message while updating all payment terms.
+    this.setData({ selectedPlanId: selected.planId, 'boot.memberProduct': selected,
+      'boot.priceText': fmt.fen(selected.priceFen), 'boot.purchaseNotice': purchaseNotice(selected),
+      'boot.paymentReady': availability.ready, 'boot.paymentReason': availability.reason, 'boot.paymentCode': availability.code,
       membershipUpgradePreview: renewalPreview(selected, this.data.membership) });
     this.observeMembershipOffer();
     if (this.paymentController) this.paymentController.sync(boot.identity, selected);

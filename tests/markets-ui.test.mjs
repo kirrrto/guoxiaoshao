@@ -1284,3 +1284,127 @@ test('returning to a multi-store regional watch keeps the selected store and val
   assert.equal(page.data.watchRows.length, 0);
   page.onUnload();
 });
+
+test('one-tap category and color controls restore the exact regional SKU, not the last query or a prior account', async () => {
+  const { rt, page, state } = await setup();
+  const choose = (field, id) => page.onChoice(tap({ field, id }));
+  const color = page.data.colors.at(-1).id;
+  choose('color', color);
+  assert.equal(page.data.product.color, color);
+  const id = page.data.capacities.at(-1).id;
+  page.onCapacity(tap({ id }));
+  assert.equal(page.part, id);
+  await page.onQuery();
+  const time = page.data.receipt.time;
+  choose('category', 'iphone');
+  choose('color', 'unknown option');
+  assert.equal(page.data.receipt.time, time, 'same or invalid choice must not discard a valid result');
+  choose('category', 'ipad');
+  assert.equal(page.data.product.category, 'ipad');
+  assert.equal(page.data.receipt, null);
+  choose('category', 'iphone');
+  assert.equal(page.part, id);
+  assert.equal(page.data.receipt, null);
+  choose('category', 'ipad');
+  page.onMarket(tap({ market: 'JP' }));
+  choose('category', 'iphone');
+  assert.notEqual(page.part, id);
+  assert.equal(rt.calls.filter(c => c.action === 'market.pickup').length, 1);
+  state.owner = 'Bob';
+  rt.load('utils/store.js').resetSession();
+  await page.onPullDownRefresh();
+  assert.equal(page.chosenProducts.size, 0);
+  page.onUnload();
+});
+
+test('switching accounts clears the actual regional product and store, even across category round trips', async () => {
+  const { page, rt, state } = await setup();
+  page.onMarket(tap({ market: 'JP' }));
+  // Switching from US currently matches its SKU. A new owner starts with
+  // the Japanese catalog default, which can be a different capacity.
+  const jp = MARKETS.find(site => site.code === 'JP');
+  const initial = ['JP', jp.products.find(p => p.partNumber && p.querySupported !== false).partNumber, jp.stores[0].storeNumber].join('|');
+  const choose = id => page.onChoice(tap({ field: 'category', id }));
+  choose('ipad');
+  page.onCapacity(tap({ id: page.data.capacities.at(-1).id }));
+  page.onChoice({ ...tap({ field: 'store' }), detail: { value: page.data.stores.length - 1 } });
+  const alice = page.targetKey();
+  assert.notEqual(alice, initial);
+  await page.onQuery();
+  state.owner = 'Bob';
+  rt.load('utils/store.js').resetSession();
+  await page.onPullDownRefresh();
+  assert.equal(page.owner, 'Bob');
+  assert.equal(page.targetKey(), initial);
+  assert.equal(page.data.store.id, page.store);
+  assert.equal(page.data.product.id, page.part);
+  assert.equal(page.data.receipt, null);
+  assert.equal(page.chosenStores.size, 0);
+  assert.equal(page.chosenProducts.size, 0);
+  choose('ipad');
+  assert.notEqual(page.targetKey(), alice);
+  choose('iphone');
+  assert.equal(page.targetKey(), initial);
+  assert.equal(rt.calls.filter(c => c.action === 'market.pickup').length, 1);
+  page.onUnload();
+});
+
+test('account reset keeps an incoming regional link and allows a newer choice during authentication', async () => {
+  const { page, rt, state, handlers } = await setup();
+  page.onHide();
+  const site = MARKETS.find(s => s.code === 'JP');
+  const target = { market: 'JP', partNumber: site.products[1].partNumber, storeNumber: site.stores.at(-1).storeNumber };
+  state.owner = 'Bob';
+  rt.load('utils/store.js').resetSession();
+  rt.app.globalData.pendingMarketTarget = target;
+  await page.onShow();
+  assert.equal(page.targetKey(), [target.market, target.partNumber, target.storeNumber].join('|'));
+  page.onHide();
+  state.owner = 'Charlie';
+  rt.load('utils/store.js').resetSession();
+  const pending = deferred();
+  const boot = handlers['user.bootstrap']();
+  handlers['user.bootstrap'] = () => pending.promise;
+  const refresh = page.onShow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.notEqual(page.store, target.storeNumber);
+  page.onChoice(tap({ field: 'category', id: 'ipad' }));
+  const chosen = page.targetKey();
+  pending.resolve(boot);
+  await refresh;
+  assert.equal(page.data.product.category, 'ipad');
+  assert.equal(page.targetKey(), chosen);
+  assert.equal(rt.calls.filter(c => c.action === 'market.pickup').length, 0);
+  page.onUnload();
+});
+
+test('leaving a region saves its current SKU before a category switch in another region', async () => {
+  const { page, rt } = await setup();
+  const sku = page.data.capacities.at(-1).id;
+  page.onCapacity(tap({ id: sku }));
+  page.onMarket(tap({ market: 'JP' }));
+  page.onChoice(tap({ field: 'category', id: 'ipad' }));
+  page.onMarket(tap({ market: 'US' }));
+  assert.equal(page.data.product.category, 'ipad');
+  page.onChoice(tap({ field: 'category', id: 'iphone' }));
+  assert.equal(page.data.product.id, sku);
+  assert.equal(rt.calls.filter(c => c.action === 'market.pickup').length, 0);
+  page.onUnload();
+});
+
+test('reference-only regions cannot hide working regions or leave a blank first screen', async () => {
+  const ref = { category: 'watch', title: 'Watch', partNumber: 'EXAMPLE', querySupported: false };
+  const catalog = MARKETS.map(site => ({ ...site, enabled: true, products: site.code === 'US' ? [ref] : site.products }));
+  const { page, rt } = await setup({ 'market.catalog': () => ({ markets: catalog }) });
+  assert.deepEqual(Array.from(page.data.sites, row => row.code), ['HK', 'TW', 'JP']);
+  assert.equal(page.data.market, 'HK');
+  assert.ok(page.data.product && page.data.store);
+  page.onMarket(tap({ market: 'JP' }));
+  assert.equal(page.data.market, 'JP');
+  assert.ok(!rt.calls.some(c => c.action === 'market.pickup'));
+  page.onUnload();
+  const empty = await setup({ 'market.catalog': () => ({ markets: catalog.map(row => ({ ...row, products: [ref] })) }) });
+  assert.ok(empty.page.data.catalogError);
+  assert.equal(empty.page.data.loading, false);
+  empty.page.onUnload();
+});

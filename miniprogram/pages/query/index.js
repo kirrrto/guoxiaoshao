@@ -29,6 +29,34 @@ function targetKey(target) {
   return `${target && target.partNumber || ''}|${Array.from(new Set(numbers)).sort().join(',')}`;
 }
 
+// Only the verified Air contact sheet has accessory views in its right third.
+// A future hero or rotated source must remain fully visible.
+const airSheet = /^https:\/\/store\.storeimages\.cdn-apple\.com\/1\/as-images\.apple\.com\/is\/macbook-air-summary-select-202601-(?:13|15)inch-(?:midnight|silver|skyblue|starlight)(?:\?|$)/;
+const visionSheet = /^https:\/\/store\.storeimages\.cdn-apple\.com\/1\/as-images\.apple\.com\/is\/vision-pro-gallery-summary-202510(?:\?|$)/;
+
+// Only the pictured variant crosses the view bridge. Browsing opens an
+// uncommitted draft and never asks the inventory service for availability.
+function pickupCategories(catalog) {
+  const shortcuts = [];
+  for (const category of catalog.categories || []) {
+    // Select recognizable silhouettes, never manufacture a SKU. A family
+    // missing from a newer catalog falls back to its normal display order.
+    const cover = category.families.find(f => ['iphone-18-pro', 'ipad', 'macbook-air', 'airpods-max-2', 'homepod'].includes(f.familyKey));
+    for (const family of cover ? [cover, ...category.families] : category.families) {
+      const product = family.products.find(p => p.targetType !== 'apple_cto' && canQuery(p));
+      if (!product) continue;
+      shortcuts.push({
+        key: category.key, name: category.name, partNumber: product.partNumber,
+        imageDisplayUrl: productThumbnailUrl(product.imageUrl, 'card', product.partNumber),
+        imageFitClass: family.familyKey === 'macbook-air' && airSheet.test(product.imageUrl) ? 'pickup-mac'
+          : visionSheet.test(product.imageUrl) ? 'pickup-vision' : productImageFit(product.imageUrl),
+      });
+      break;
+    }
+  }
+  return shortcuts;
+}
+
 function resultHasDifferentTarget(result, selection) {
   if (!result || !result.product) return false;
   return targetKey({ partNumber: result.product.partNumber, storeNumbers: (result.results || []).map(r => r.storeNumber) }) !== targetKey(selection);
@@ -153,6 +181,7 @@ Page(require('../../utils/language').page('query', {
     selectionSupportsFollow: false,
     selectionReferenceOnly: false,
     selectionSummary: null,
+    pickupCategories: [],
     selectionNotice: '请补全或核对配置与门店后查询。',
     selectionImageFailed: false,
     wideQueryLayout: false,
@@ -258,6 +287,7 @@ Page(require('../../utils/language').page('query', {
         ready: true,
         selectionCanCollapse: restored.valid,
         selectionSummary: restored.summary,
+        pickupCategories: restored.summary ? [] : pickupCategories(catalog),
         selectionNotice: restored.notice,
         selectionImageFailed: false,
         loadError: null,
@@ -581,6 +611,7 @@ Page(require('../../utils/language').page('query', {
     // Rebind the committed target as well as the card, leaving any draft alone.
     this.selection = savedSelection(this.selection, catalog);
     const patch = this.selectionView(this.selection);
+    if (!patch.selectionSummary) patch.pickupCategories = pickupCategories(catalog);
     this.selectionNeedsReview = selectionNeedsReview(this.selection, patch.selectionCanCollapse);
     if (this.data.catalogVersion !== catalog.version) patch.catalogVersion = catalog.version;
     this.setData(patch);
@@ -953,16 +984,30 @@ Page(require('../../utils/language').page('query', {
 
   onSelectionInteraction() { this.selectionInteractionEpoch = (this.selectionInteractionEpoch || 0) + 1; },
 
+  onCategoryImageError(event) {
+    const part = event.currentTarget.dataset.part;
+    const index = this.data.pickupCategories.findIndex(item => item.partNumber === part);
+    if (index >= 0) this.setData({ [`pickupCategories[${index}].imageDisplayUrl`]: '' });
+  },
+
   onEditSelection(event) {
     if (this.pageRetired || this.data.sheetVisible) return;
+    const part = event?.currentTarget?.dataset?.part;
+    let base = this.selection;
+    if (part) {
+      // Ignore a tap from the previous catalog or a superseded shared link.
+      if (this.data.selectionSummary || !this.data.pickupCategories.some(item => item.partNumber === part)
+          || !canQuery(this.catalog.productByPart[part])) return;
+      base = { partNumber: part, storeNumbers: base.storeNumbers };
+    }
     this.onSelectionInteraction();
     this.focusStoresOnOpen = event?.currentTarget?.dataset?.section === 'stores';
-    this.draftSelection = null;
-    this.draftBaseline = targetKey(this.selection);
+    this.draftSelection = part ? base : null;
+    this.draftBaseline = targetKey(base);
     this.setData({
-      sheetVisible: true, draftDirty: false, draftNeedsProduct: !this.data.selectionSummary,
-      draftNeedsStore: !this.selection.storeNumbers.length,
-      draftValue: { partNumber: this.selection.partNumber, storeNumbers: this.selection.storeNumbers.slice() },
+      sheetVisible: true, draftDirty: false, draftNeedsProduct: !part && !this.data.selectionSummary,
+      draftNeedsStore: !base.storeNumbers.length,
+      draftValue: { partNumber: base.partNumber, storeNumbers: base.storeNumbers.slice() },
     });
   },
 

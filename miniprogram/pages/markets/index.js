@@ -41,6 +41,7 @@ Page(require('../../utils/language').page('markets', {
     this.failedImages = new Set();
     this.optionCache = new Map();
     this.chosenStores = new Map();
+    this.chosenProducts = new Map();
     this.revision = 0;
     this.scope = 0;
     this.lang = language.getLanguage();
@@ -99,11 +100,29 @@ Page(require('../../utils/language').page('markets', {
     finally { if (typeof wx.stopPullDownRefresh === 'function') wx.stopPullDownRefresh(); }
   },
 
+  resetAccountSelection() {
+    this.owner = this.boot = null;
+    this.chosenStores.clear();
+    this.chosenProducts.clear();
+    this.part = this.store = '';
+    this.clearTarget();
+    this.signinToken = this.signinOutcome = null;
+    this.queryToken = this.watchToken = this.watchConfirmation = null;
+    this.editingWatch = this.watchFeedbackId = this.watchList = null;
+    this.watchError = '';
+    // Keep the public region or an explicit new link. Never reuse private
+    // alert contents, the previous account's SKU, store or query receipt.
+    this.applySelection(this.launchTarget && !this.launchTarget.eid ? this.launchTarget : null);
+  },
+
   async refresh(force = false, accountBoundary = false) {
     const revision = ++this.revision;
     const current = () => !this.pageRetired && revision === this.revision;
     this.accountReady = false;
     this.accountError = false;
+    // Clear an ended session before rendering public choices. A new tap
+    // during sign-in then belongs to this visit and survives the response.
+    if (this.owner && !this.isAccount()) this.resetAccountSelection();
     this.loading = !this.sites;
     this.paint();
     // Start both reads together. Public selectors can be used while the private account is pending.
@@ -124,14 +143,8 @@ Page(require('../../utils/language').page('markets', {
       this.paint();
       return;
     }
-    if (this.owner && this.owner !== boot.identity.userKey) {
-      this.chosenStores.clear();
-      this.clearTarget();
-      this.signinToken = this.signinOutcome = null;
-      this.queryToken = this.watchToken = this.watchConfirmation = null;
-      this.editingWatch = this.watchFeedbackId = this.watchList = null;
-      this.watchError = '';
-    }
+    // The response may be the first evidence of a new account.
+    if (this.owner && this.owner !== boot.identity.userKey) this.resetAccountSelection();
     this.owner = boot.identity.userKey;
     this.boot = boot;
     syncServerClock(boot);
@@ -395,6 +408,8 @@ Page(require('../../utils/language').page('markets', {
     const destination = this.sites?.find(site => site.code === code);
     if (this.market === code || !destination) return;
     confirmTap();
+    const product = this.selectedProduct;
+    if (product) this.chosenProducts.set(this.market + '|' + product.category, product.id);
     const previous = this.site()?.products.find(row => (row.partNumber || row.id) === this.part);
     const match = matchRegionalProduct(previous, destination.products);
     this.applySelection({ market: code }, match.id, this.chosenStores.get(code));
@@ -416,11 +431,14 @@ Page(require('../../utils/language').page('markets', {
     this.paint();
   },
   onChoice(e) {
-    const key = e.currentTarget.dataset.field;
-    const index = Number(e.detail.value);
+    const { field: key, id } = e.currentTarget.dataset;
     const { product, categories, models, colors, variants, areas, stores } = this.data;
+    if (!product || this.pageRetired) return;
+    // Buttons carry an option ID, while native pickers report an index.
+    const buttons = key === 'category' ? categories : key === 'color' ? colors : null;
+    const index = buttons && id !== undefined ? buttons.findIndex(row => row.id === id) : Number(e.detail?.value);
+    if (!Number.isInteger(index) || index < 0 || index === this.data[key + 'Index']) return;
     const products = this.products;
-    if (!product || index === this.data[key + 'Index']) return;
     if (key === 'area') {
       const chosenArea = areas && areas[index];
       if (chosenArea?.firstStoreId) {
@@ -431,8 +449,13 @@ Page(require('../../utils/language').page('markets', {
     }
     let option;
     if (key === 'category' && categories[index]) {
-      const rows = products.filter(row => row.category === categories[index].id);
-      option = rows.find(row => row.querySupported) || rows[0];
+      // Returning to a category restores only a SKU still present in this
+      // region. An old receipt or charge can never travel with a selection.
+      this.chosenProducts.set(this.market + '|' + product.category, product.id);
+      const category = categories[index].id;
+      const remembered = this.chosenProducts.get(this.market + '|' + category);
+      const rows = products.filter(row => row.category === category);
+      option = rows.find(row => row.id === remembered) || rows.find(row => row.querySupported) || rows[0];
     } else if (key === 'variant') option = variants[index];
     else if (key === 'model' && models[index]) {
       const rows = products.filter(row => row.category === product.category && row.model === models[index]);
@@ -444,7 +467,10 @@ Page(require('../../utils/language').page('markets', {
       option = matches.find(row => row.configuration === product.configuration) || matches[0] || rows[0];
     } else if (key === 'store') option = stores[index];
     const field = key === 'store' ? 'store' : 'part';
-    if (option && this[field] !== option.id) this.chooseOption(field, option.id);
+    if (option && this[field] !== option.id) {
+      if (buttons && id !== undefined) confirmTap();
+      this.chooseOption(field, option.id);
+    }
   },
   onCapacity(e) {
     const id = e.currentTarget.dataset.id;

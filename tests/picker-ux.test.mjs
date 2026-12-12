@@ -58,6 +58,66 @@ test('opening a saved nondefault family resolves once and tapping its current ca
   assert.deepEqual(plain(p.getSelection().storeNumbers), ['R577']);
 });
 
+test('category entry keeps the supplied SKU and no stores, and expanding categories is not an edit', () => {
+  const saved = products.products.find(p => p.model === 'iPhone 17' && p.attributes.capacity === '512GB');
+  const { instance: p, c } = picker({ partNumber: saved.partNumber, storeNumbers: [] });
+  assert.equal(p.data.categoriesExpanded, false);
+  assert.equal(p.data.product.heading, saved.model);
+  assert.equal(p.data.product.heading + ' ' + p.data.product.detail, saved.title);
+  assert.equal(p.initialPartNumber, saved.partNumber);
+  assert.deepEqual(plain(p.getSelection().storeNumbers), []);
+  const event = p.lastEvent;
+  p.onToggleCategories();
+  assert.equal(p.data.categoriesExpanded, true);
+  p.onCatalog(c);
+  assert.equal(p.data.categoriesExpanded, true);
+  p.onCategoryTap({ currentTarget: { dataset: { index: p.data.categoryIndex } } });
+  assert.equal(p.data.categoriesExpanded, false);
+  assert.equal(p.lastEvent, event);
+  p.setInteractionLocked(true);
+  p.onToggleCategories();
+  assert.equal(p.data.categoriesExpanded, false);
+  assert.equal(picker().instance.data.categoriesExpanded, true, 'a blank form exposes its category choices');
+});
+
+test('finish previews use the exact selected model and capacity, and old image errors cannot hide a new finish', () => {
+  const { productThumbnailUrl } = require('../miniprogram/utils/product-image-fit');
+  const saved = products.products.find(p => p.model === 'iPhone 17' && p.attributes.capacity === '512GB');
+  const { instance: p } = picker({ partNumber: saved.partNumber, storeNumbers: ['R577'] });
+  assert.ok(p.data.finishChoices.length > 1);
+  const original = p.data.product.imageDisplayUrl;
+  for (const [index, option] of p.data.finishChoices.entries()) {
+    const expected = products.products.find(item => item.model === saved.model &&
+      item.attributes.capacity === saved.attributes.capacity && item.attributes.color === option.label);
+    assert.equal(option.imageDisplayUrl, productThumbnailUrl('', 'card', expected.partNumber));
+    assert.match(option.imageDisplayUrl, /^\/images\/products\//);
+    p.onColorTap({ currentTarget: { dataset: { index } } });
+    assert.equal(p.getSelection().partNumber, expected.partNumber);
+    assert.deepEqual(plain(p.getSelection().storeNumbers), ['R577']);
+    assert.equal(p.data.product.imageDisplayUrl, option.imageDisplayUrl);
+    if (option.imageDisplayUrl !== original) {
+      p.onImageError({ currentTarget: { dataset: { src: original } } });
+      assert.equal(p.data.imageFailed, false);
+    }
+  }
+  const [first] = p.data.finishChoices;
+  p.onFinishImageError({ currentTarget: { dataset: { index: 0, src: first.imageDisplayUrl } } });
+  assert.equal(p.data.finishChoices[0].imageDisplayUrl, '');
+  assert.equal(p.data.finishChoices[0].label, p.data.colors[0]);
+});
+
+test('unknown and ambiguous finish artwork falls back to real color names without fetching remote images', () => {
+  const c = catalog();
+  const family = c.categories.find(c => c.key === 'iphone').families.find(f => f.familyKey === 'iphone-17');
+  const source = family.products[0];
+  const imageUrl = require('../miniprogram/config/product-images')[source.partNumber].imageUrl;
+  family.products = ['色一', '色二', '色三'].map((color, i) => ({ ...source, partNumber: 'NEW-' + i,
+    attributes: { ...source.attributes, color }, imageUrl: i === 2 ? 'https://example.invalid/image.jpg' : imageUrl }));
+  const { instance: p } = picker({ partNumber: 'NEW-0', storeNumbers: [] }, { catalog: c });
+  assert.equal(p.data.finishChoices.length, 3);
+  assert.ok(p.data.finishChoices.every(item => item.label && !item.imageDisplayUrl));
+});
+
 test('store selection sends only the changed checkmarks and keeps the active search and city in sync', () => {
   const { instance: p, updates } = picker();
   p.selectCity(p.catalogCities.findIndex(c => c.city === '广州'));

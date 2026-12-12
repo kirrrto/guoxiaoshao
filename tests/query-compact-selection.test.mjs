@@ -33,6 +33,61 @@ function select(page, partNumber = otherProduct.partNumber, storeNumbers = ['R57
     storeNumbers, stores: storeNumbers.map(number => page.catalog.storeByNumber[number]) } });
 }
 
+test('category shortcuts prepare the pictured queryable SKU without charging, saving or issuing a search', async () => {
+  const { page, rt } = await opened({ value: null });
+  const categories = page.data.pickupCategories;
+  assert.deepEqual(Array.from(categories, c => c.key), ['iphone', 'ipad', 'mac', 'airpods', 'vision', 'homepod']);
+  assert.ok(JSON.stringify(categories).length < 1500);
+  const callCount = rt.calls.length;
+  for (const entry of categories) {
+    const product = page.catalog.productByPart[entry.partNumber];
+    assert.equal(product.category, entry.key);
+    assert.equal(product.querySupported, true);
+    assert.match(entry.imageDisplayUrl, /^\/images\/products\//);
+    page.onEditSelection({ currentTarget: { dataset: { part: entry.partNumber } } });
+    assert.equal(page.data.draftValue.partNumber, entry.partNumber);
+    assert.equal(page.data.draftNeedsProduct, false);
+    assert.equal(page.data.draftNeedsStore, true);
+    assert.equal(page.draftHasChanges(page.readDraftSelection()), false);
+    page.onCloseSelection();
+    assert.equal(page.selection.partNumber, null);
+    assert.equal(rt.storage.has('gxs_query_selection_v1'), false);
+  }
+  assert.equal(rt.calls.length, callCount);
+  page.onUnload();
+});
+
+test('category framing is limited to known image sources, even when a Mac SKU remains the same', async () => {
+  const { page } = await opened({ value: null });
+  const mac = page.data.pickupCategories.find(item => item.key === 'mac');
+  assert.equal(mac.imageFitClass, 'pickup-mac');
+  assert.equal(page.data.pickupCategories.find(item => item.key === 'vision').imageFitClass, 'pickup-vision');
+  const original = page.catalog.productByPart[mac.partNumber];
+  for (const imageUrl of [original.imageUrl.replace('202601', '202702'), original.imageUrl.replace('13inch-', 'new-').replace('15inch-', 'new-'), '']) {
+    const family = { familyKey: 'macbook-air', products: [{ ...original, imageUrl }] };
+    page.applyCatalog({ ...page.catalog, categories: [{ key: 'mac', name: 'Mac', families: [family] }] });
+    assert.equal(page.data.pickupCategories[0].imageFitClass, '', 'unknown sources keep the full aspect-fit frame');
+  }
+  page.onUnload();
+});
+
+test('late category actions cannot resurrect retired, unsupported or custom configurations', async () => {
+  const { page } = await opened({ value: null });
+  const entry = page.data.pickupCategories[0];
+  const event = { currentTarget: { dataset: { part: entry.partNumber } } };
+  page.onCategoryImageError(event);
+  assert.equal(page.data.pickupCategories[0].imageDisplayUrl, '');
+  const original = page.catalog.productByPart[entry.partNumber];
+  const products = [{ ...original, querySupported: false }, { ...original, comingSoon: true }, { ...original, targetType: 'apple_cto' }];
+  page.applyCatalog({ ...page.catalog, categories: [{ key: entry.key, families: [{ products }] }] });
+  assert.equal(page.data.pickupCategories.length, 0);
+  page.onEditSelection(event);
+  assert.equal(page.data.sheetVisible, false);
+  page.onEditSelection();
+  assert.equal(page.data.sheetVisible, true);
+  page.onUnload();
+});
+
 test('valid saved selection opens as a compact exact-product and store summary without querying', async () => {
   const { rt, page, scrolls } = await opened();
   assert.equal(page.data.sheetVisible, false);
@@ -574,5 +629,37 @@ test('compactCatalogRaw strips bloated server metadata and onShow keeps accountR
   await page.onShow();
   assert.equal(resetToUnready, false);
   assert.equal(page.data.accountReady, true);
+  page.onUnload();
+});
+
+test('picker translates each complete catalog title before splitting it, including after switching languages', async () => {
+  const { rt, page } = await opened({ value: null });
+  const lang = rt.load('utils/language.js');
+  const picker = rt.instance('components/target-picker/index.js', { maxStores: 3 });
+  picker.triggerEvent = () => {};
+  picker.lifetimes.attached.call(picker);
+  lang.setLanguage('en');
+  const products = Object.values(page.catalog.productByPart).filter(p => p.querySupported && !p.comingSoon);
+  assert.ok(products.length > 300);
+  for (const original of products) {
+    const view = picker.publicProduct(original);
+    const full = [view.heading, view.detail].filter(Boolean).join(' ');
+    const translated = lang.t(original.title).replace(/\s+/g, ' ').trim();
+    assert.doesNotMatch(view.detail, /^[-–—] /, original.partNumber);
+    const separator = view.detail && translated.slice(view.heading.length).match(/^ [–—-] /);
+    assert.equal(separator ? view.heading + separator[0] + view.detail : full, translated, original.partNumber);
+    assert.doesNotMatch(full, /[\u3400-\u9fff]/, original.partNumber);
+    assert.equal(view.title, original.title, 'raw catalog data must not be overwritten');
+  }
+  const ipad = products.find(p => p.model === 'iPad mini');
+  picker.onValue({ partNumber: ipad.partNumber, storeNumbers: [] });
+  const en = picker.data.product.detail;
+  assert.match(en, /Wi-Fi/);
+  lang.setLanguage('zh-CN');
+  assert.match(picker.data.product.detail, /无线局域网/);
+  lang.setLanguage('en');
+  assert.equal(picker.data.product.detail, en);
+  assert.equal(picker.getSelection().partNumber, ipad.partNumber);
+  picker.lifetimes.detached.call(picker);
   page.onUnload();
 });

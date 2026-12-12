@@ -62,6 +62,14 @@ export function inspectMembershipLayout(expected = null) {
       for (const action of actions) if (bounds(action).height < 43.5) errors.push('Purchase entry is shorter than a 44px touch target');
     }
     if (!visible(membership)) errors.push('Membership section is missing');
+    // The account and pass share one mark. A contextual checkout has a
+    // product heading in place of the account row, with the mark beside it.
+    const marks = [...(membership?.querySelectorAll('.account-logo img, .member-card-title .page-mark, .member-pass-watermark, .member-pass img') || [])];
+    const brand = marks[0];
+    if (marks.length !== 1 || !visible(brand) || !brand.complete || !brand.naturalWidth
+      || !brand.closest(expected.accountHeader ? '.account-header' : '.member-card-title')) {
+      errors.push('Expected exactly one loaded account brand mark in the identity or checkout heading');
+    }
     if (expected.accountHeader && !document.querySelector('.checkout-context')) {
       const quota = document.querySelector('.account-quota');
       const signin = quota?.querySelector('.quota-signin, .signin-done');
@@ -125,8 +133,6 @@ export function inspectMembershipLayout(expected = null) {
       if (pass.closest('.card')) errors.push('The member pass must not sit inside another tray');
       if (transparent(style.backgroundColor)) errors.push('The member pass needs a solid colour behind its gradient');
       if (membership && (!close(bounds(pass).x, content(membership).left) || !close(bounds(pass).right, content(membership).right))) errors.push('The member pass must span the section');
-      const watermark = pass.querySelector('.member-pass-watermark');
-      if (!watermark || !watermark.complete || !watermark.naturalWidth) errors.push('The pass watermark did not load');
       if (expected.active) {
         if (!visible(pass.querySelector('.member-overview'))) errors.push('Active membership remaining time is missing');
         const cells = [...pass.querySelectorAll('.member-delivery-cell')];

@@ -61,6 +61,9 @@
     <view class="follow-detail-pane">
       <view class="section-heading inventory-home-heading">
         <text class="section-title">{{i18n.t(ui,'苹果库存')}}</text>
+        <button wx:if="{{ready && followsLoaded && !loadError && !networkOffline && pickupJumpId}}" class="ui-action pickup-jump" hover-class="ui-control-pressed" disabled="{{editing || saving}}" bindtap="onLocatePickup">
+          <text>{{i18n.t(ui,'定位有货')}}</text><view class="ui-chevron ui-chevron--down" aria-hidden="true"></view>
+        </button>
         <button class="ui-action ui-action--plain" hover-class="ui-control-pressed" bindtap="onOpenInventory">{{i18n.t(ui,'查询库存')}}</button>
       </view>
       <view wx:if="{{loadError}}" class="card load-error" aria-role="alert">
@@ -118,7 +121,7 @@
         </view>
 
         <view class="follow-content">
-          <view id="follow-configurations" class="follow-configurations">
+          <view id="follow-configurations" class="follow-configurations {{followsLoaded && follows.length ? 'card follow-tray' : ''}}">
             <view wx:if="{{!followsLoaded}}" class="card loading-line" aria-busy="true">{{i18n.t(ui,'正在确认已保存的关注…')}}</view>
             <view wx:elif="{{!follows.length}}" class="card follow-empty">
               <view class="card-title empty-title">{{i18n.t(ui,(otherMarketCount ? '暂无中国大陆库存关注' : '暂无库存关注'))}}</view>
@@ -128,7 +131,7 @@
             </view>
 
             <!-- 关注开关与实际库存分别展示。 -->
-            <view wx:for="{{follows}}" wx:key="followId" id="follow-entry-{{index}}" class="card follow ui-stagger-item {{index > 0 ? 'ui-stagger-' + (index < 5 ? index : 5) : ''}} {{(item.followId === selectedFollowId) ? 'follow--selected' : ''}} {{item.hasAvailable ? 'follow-available' : ''}}">
+            <view wx:for="{{follows}}" wx:key="followId" id="follow-entry-{{index}}" class="follow ui-stagger-item {{index > 0 ? 'ui-stagger-' + (index < 5 ? index : 5) : ''}} {{(item.followId === selectedFollowId) ? 'follow--selected' : ''}} {{item.hasAvailable ? 'follow-available' : ''}}">
               <view class="follow-product">
                 <block wx:if="{{item.imageDisplayUrl}}">
                   <view wx:for="{{[item.followId + ':' + item.partNumber + (item.followId === selectedFollowId ? ':active' : '')]}}" wx:for-item="enterKey" wx:for-index="enterIdx" wx:key="*this" class="product-tile follow-image ui-product-enter"><image src="{{item.imageDisplayUrl}}" webp="{{true}}" mode="aspectFit" aria-label="{{i18n.t(ui,(item.imageAlt))}}" data-index="{{index}}" binderror="onFollowImageError" /></view>

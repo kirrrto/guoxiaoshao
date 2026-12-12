@@ -16,29 +16,36 @@
         <button wx:for="{{sites}}" wx:key="code" class="markets-region {{market === item.code ? 'markets-region--selected' : ''}}"
           hover-class="ui-control-pressed" aria-pressed="{{market === item.code}}" aria-label="{{item.fullLabel}}" data-market="{{item.code}}" bindtap="onMarket">{{item.label}}</button>
       </view>
+      <view wx:if="{{categories.length > 1}}" class="market-categories" aria-label="{{c.category}}">
+        <button wx:for="{{categories}}" wx:key="id" class="ui-action market-category {{item.id === product.category ? 'market-category--selected' : ''}}"
+          hover-class="ui-control-pressed" data-field="category" data-id="{{item.id}}" bindtap="onChoice" aria-pressed="{{item.id === product.category}}">{{item.label}}</button>
+      </view>
       <view class="card markets-editor">
-        <view class="market-product-line">
-          <block wx:if="{{product.imageDisplayUrl}}">
-            <view wx:for="{{[product.partNumber || product.id]}}" wx:for-item="enterKey" wx:for-index="enterIdx" wx:key="*this" class="product-tile market-product-tile market-product-tile--main ui-product-enter">
-              <image src="{{product.imageDisplayUrl}}" mode="aspectFit" aria-hidden="true" data-src="{{product.imageDisplayUrl}}" binderror="onProductImageError" />
-            </view>
-          </block>
-          <view class="market-product-copy"><view class="card-title">{{product.label}}</view><text wx:if="{{product.partNumber}}" class="market-local-sku" user-select>{{product.partNumber}}</text></view>
-        </view>
+        <picker disabled="{{models.length <= 1}}" mode="selector" range="{{modelLabels}}" value="{{modelIndex}}" data-field="model" bindchange="onChoice" aria-label="{{c.model + ' ' + product.label}}">
+          <view class="market-product-line market-model">
+            <block wx:if="{{product.imageDisplayUrl}}">
+              <view wx:for="{{[product.partNumber || product.id]}}" wx:for-item="enterKey" wx:for-index="enterIdx" wx:key="*this" class="product-tile market-product-tile market-product-tile--main ui-product-enter">
+                <image src="{{product.imageDisplayUrl}}" mode="aspectFit" aria-hidden="true" data-src="{{product.imageDisplayUrl}}" binderror="onProductImageError" />
+              </view>
+            </block>
+            <view class="market-product-copy"><view class="card-title">{{product.label}}</view><text wx:if="{{product.partNumber}}" class="market-local-sku" user-select>{{product.partNumber}}</text></view>
+            <view wx:if="{{models.length > 1}}" class="ui-chevron ui-chevron--down" aria-hidden="true" />
+          </view>
+        </picker>
         <view wx:if="{{selectionNotice}}" class="market-meta mt" aria-role="status">{{selectionNotice}}</view>
-        <picker wx:if="{{categories.length > 1}}" mode="selector" range="{{categories}}" range-key="label" value="{{categoryIndex}}" data-field="category" bindchange="onChoice" aria-label="{{c.category + ' ' + categories[categoryIndex].label}}">
-          <view class="market-field"><text class="market-label">{{c.category}}</text><view class="market-field-value"><text>{{categories[categoryIndex].label}}</text><view class="ui-chevron ui-chevron--down" aria-hidden="true" /></view></view>
-        </picker>
-        <picker wx:if="{{models.length > 1}}" mode="selector" range="{{modelLabels}}" value="{{modelIndex}}" data-field="model" bindchange="onChoice" aria-label="{{c.model + ' ' + product.modelLabel}}">
-          <view class="market-field"><text class="market-label">{{c.model}}</text><view class="market-field-value"><text>{{product.modelLabel}}</text><view class="ui-chevron ui-chevron--down" aria-hidden="true" /></view></view>
-        </picker>
-        <picker wx:if="{{colors.length}}" disabled="{{colors.length <= 1}}" mode="selector" range="{{colors}}" range-key="label" value="{{colorIndex}}" data-field="color" bindchange="onChoice" aria-label="{{c.color + ' ' + (product.colorLabel || c.noColor)}}">
+        <view wx:if="{{colors.length > 1 && colors.length <= 4}}" class="market-options" aria-label="{{c.color}}">
+          <button wx:for="{{colors}}" wx:key="id" class="ui-action market-option {{item.id === product.color ? 'market-option--selected' : ''}}"
+            hover-class="ui-control-pressed" aria-pressed="{{item.id === product.color}}" data-field="color" data-id="{{item.id}}" bindtap="onChoice">{{item.label}}</button>
+        </view>
+        <picker wx:elif="{{colors.length}}" disabled="{{colors.length <= 1}}" mode="selector" range="{{colors}}" range-key="label" value="{{colorIndex}}" data-field="color" bindchange="onChoice" aria-label="{{c.color + ' ' + (product.colorLabel || c.noColor)}}">
           <view class="market-field"><text class="market-label">{{c.color}}</text><view class="market-field-value"><text>{{product.colorLabel || c.noColor}}</text><view wx:if="{{colors.length > 1}}" class="ui-chevron ui-chevron--down" aria-hidden="true" /></view></view>
         </picker>
-        <view wx:if="{{capacities.length}}" class="market-storage" aria-label="{{c.capacity}}">
-          <text class="market-label">{{c.capacity}}</text>
-          <view class="market-capacities"><button wx:for="{{capacities}}" wx:key="id" class="ui-action market-capacity {{item.id === product.id ? 'market-capacity--selected' : ''}}"
-            hover-class="ui-control-pressed" aria-pressed="{{item.id === product.id}}" data-id="{{item.id}}" bindtap="onCapacity">{{item.label}}</button></view>
+        <view wx:if="{{capacities.length > 1}}" class="market-options" aria-label="{{c.capacity}}">
+          <button wx:for="{{capacities}}" wx:key="id" class="ui-action market-option {{item.id === product.id ? 'market-option--selected' : ''}}"
+            hover-class="ui-control-pressed" aria-pressed="{{item.id === product.id}}" data-id="{{item.id}}" bindtap="onCapacity">{{item.label}}</button>
+        </view>
+        <view wx:elif="{{capacities.length}}" class="market-field">
+          <text class="market-label">{{c.capacity}}</text><text class="market-field-value">{{capacities[0].label}}</text>
         </view>
         <picker wx:if="{{showVariants}}" disabled="{{variants.length <= 1}}" mode="selector" range="{{variants}}" range-key="label" value="{{variantIndex}}" data-field="variant" bindchange="onChoice" aria-label="{{c.variant + ' ' + variants[variantIndex].label}}">
           <view class="market-field"><text class="market-label">{{c.variant}}</text><view class="market-field-value"><text>{{variants[variantIndex].label}}</text><view wx:if="{{variants.length > 1}}" class="ui-chevron ui-chevron--down" aria-hidden="true" /></view></view>

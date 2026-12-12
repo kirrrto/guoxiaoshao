@@ -1,4 +1,9 @@
 module.exports = {
+  '定位有货': 'Find stock',
+  '从品类开始选购': 'Start with a product category',
+  '首页点商品图就能选配置和门店，部分机型可看图选颜色。': 'Tap a category to choose a model and stores. On supported models, compare finishes by image.',
+  '关注较多时，可直接跳到有货的配置。': 'Jump to an available item in a long watch list.',
+  '切换会员套餐时，可直接对比对应权益。': 'Switch plans to compare membership benefits.',
   '门店待确认': 'Unconfirmed store',
   '选配与库存查看更顺手': 'Smoother selection and stock checks',
   '首页可直接改商品或门店，打开选配更快。': 'Change products or stores directly on Home. The picker opens faster.',

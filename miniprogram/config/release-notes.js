@@ -8,6 +8,16 @@
 // Keep technical details and complete acceptance records in release documents.
 const RELEASE_NOTES = [
   {
+    version: '4.1.1',
+    title: '从品类开始选购',
+    dateText: '版本记录 · 2026-12-12',
+    highlights: [
+      '首页点商品图就能选配置和门店，部分机型可看图选颜色。',
+      '关注较多时，可直接跳到有货的配置。',
+      '切换会员套餐时，可直接对比对应权益。',
+    ],
+  },
+  {
     version: '4.1.0',
     title: '选配与库存查看更顺手',
     dateText: '版本记录 · 2026-12-12',

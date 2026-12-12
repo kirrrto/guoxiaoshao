@@ -65,10 +65,12 @@ const ERROR_KEYS = {
   call_failed: 'receiptUnknown', cloud_init_failed: 'receiptUnknown', internal_error: 'receiptUnknown', bad_response: 'receiptUnknown',
 };
 
+const isRegionalSku = product => Boolean(product && product.partNumber && product.querySupported !== false);
+
 function catalogOptions(response) {
   if (!response || !Array.isArray(response.markets)) return [];
   return MARKETS.map(code => response.markets.find(row => row && row.code === code))
-    .filter(row => row && Array.isArray(row.products) && row.products.length && Array.isArray(row.stores) && row.stores.length);
+    .filter(row => row && Array.isArray(row.products) && row.products.some(isRegionalSku) && Array.isArray(row.stores) && row.stores.length);
 }
 
 function catalogName(value) {
@@ -79,21 +81,20 @@ function catalogName(value) {
 function matchRegionalProduct(previous, products) {
   if (!previous) return {};
   const category = previous.category || 'iphone', model = catalogName(previous.modelEn || previous.model);
-  const family = products.filter(row => (row.category || 'iphone') === category);
+  const family = products.filter(row => isRegionalSku(row) && (row.category || 'iphone') === category);
   const models = family.filter(row => catalogName(row.modelEn || row.model) === model);
   const title = catalogName(previous.titleEn);
   const same = title ? models.filter(row => catalogName(row.titleEn) === title) : [];
   if (same.length === 1) return { id: same[0].partNumber || same[0].id, exact: true };
   const candidates = models.length ? models : family;
-  const retail = row => Boolean(row.partNumber && row.querySupported !== false);
-  const fallback = candidates.find(row => retail(row) === retail(previous)) || candidates[0];
+  const fallback = candidates[0];
   return { id: fallback && (fallback.partNumber || fallback.id), exact: false };
 }
 
 function selections(site, lang, failedImages) {
   const en = lang === 'en';
   return {
-    products: site.products.filter(product => product && product.partNumber && product.querySupported !== false).map(product => {
+    products: site.products.filter(isRegionalSku).map(product => {
       const image = regionalProductThumbnail(product);
       return {
         id: product.partNumber, partNumber: product.partNumber,

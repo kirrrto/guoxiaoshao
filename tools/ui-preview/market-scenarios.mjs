@@ -21,8 +21,8 @@ export const marketScenarios = {
   'tw-checkin': { market: 'TW', plan: null, date: '2026-10-17T16:00:00Z', blocked: true,
     expected: ['本次查询使用 1 次，剩余 0 次', '签到领取查询次数'] },
   'hk-mac': { market: 'HK', category: 'mac', language: 'en', available: true,
-    expected: ['Mac', 'Category', 'Available for pickup', 'UTC+8'] },
-  'jp-ipad': { market: 'JP', category: 'ipad', available: true, expected: ['iPad', '产品类别', '可自提', 'UTC+9'] },
+    expected: ['Mac', 'AirPods', 'Available for pickup', 'UTC+8'] },
+  'jp-ipad': { market: 'JP', category: 'ipad', available: true, expected: ['iPad', 'HomePod', '可自提', 'UTC+9'] },
   'us-pickup': { market: 'US', available: true, expected: ['其他站点', '俄勒冈州（免税州）', '波特兰 · 先锋广场 Pioneer Place', '可自提', 'UTC-8'] },
 };
 
@@ -53,13 +53,15 @@ export function marketFixture(action, payload, scenario, now) {
 export async function prepareMarket(page, fixture) {
   page.onMarket({ currentTarget: { dataset: { market: fixture.market } } });
   if (fixture.category) {
-    const index = page.data.categories.findIndex(item => item.id === fixture.category);
-    if (index < 0) throw Error('Missing category in regional picker: '+fixture.category);
-    page.onChoice({ currentTarget: { dataset: { field: 'category' } }, detail: { value: index } });
+    page.onChoice({ currentTarget: { dataset: { field: 'category', id: fixture.category } } });
+    if (page.data.product.category !== fixture.category) throw Error('Cannot select regional category: ' + fixture.category);
   }
   if (fixture.model) {
     page.onChoice({ currentTarget: { dataset: { field: 'model' } }, detail: { value: page.data.models.indexOf(fixture.model) } });
-    page.onChoice({ currentTarget: { dataset: { field: 'color' } }, detail: { value: page.data.colors.findIndex(row => row.id === fixture.color) } });
+    const colors = page.data.colors;
+    page.onChoice(colors.length > 1 && colors.length <= 4
+      ? { currentTarget: { dataset: { field: 'color', id: fixture.color } } }
+      : { currentTarget: { dataset: { field: 'color' } }, detail: { value: colors.findIndex(row => row.id === fixture.color) } });
   }
   if (fixture.watch) page.onSelectWatch({ currentTarget: { dataset: { id: page.data.watchRows[0].id } } });
   if (fixture.edit) page.onManageWatch({ currentTarget: { dataset: { id: page.data.watchRows[0].id } } });

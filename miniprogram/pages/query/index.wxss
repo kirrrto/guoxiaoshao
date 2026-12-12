@@ -49,6 +49,59 @@
 
 /* ── 当前选择 ─────────────────────────────────────────── */
 .pickup-intro { padding-top: var(--sp-4); }
+.pickup-categories {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-16) var(--sp-8);
+  margin-top: var(--sp-20);
+}
+.pickup-categories .pickup-category {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-8);
+  width: 100%;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius-control);
+  font-size: var(--fs-sub);
+  line-height: var(--lh-snug);
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.pickup-category-art {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: 84px;
+  overflow: hidden;
+  background: var(--image-tile);
+  border-radius: var(--radius-tile);
+}
+.pickup-category-art .pickup-category-image { width: 80%; height: 80%; mix-blend-mode: multiply; }
+/* 已核对的两种浅灰底 JPEG 先与底色融合。Mac 的 96×62 拼图只显示左侧 64 像素。 */
+.pickup-category-art .pickup-mac, .pickup-category-art .pickup-vision { filter: contrast(1.1); }
+.pickup-category-art .pickup-mac {
+  flex: none;
+  width: 156%;
+  max-width: 164px;
+  height: 180%;
+  clip-path: inset(0 34% 0 0);
+  transform: translateX(16.667%);
+}
+.pickup-category-art .pickup-vision { width: 100%; height: 92%; }
+.pickup-category.ui-control-pressed .pickup-category-art { opacity: 0.7; }
+@media (max-width: 350px) {
+  .pickup-categories { row-gap: var(--sp-12); margin-top: var(--sp-12); }
+  .pickup-category-art { height: 64px; }
+}
 .selection-empty { margin-top: var(--sp-20); }
 .pickup-intro-title, .selection-summary-title { display: block; font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .selection-summary .selection-summary-product.ui-disclosure { padding: 0 0 var(--sp-12); }

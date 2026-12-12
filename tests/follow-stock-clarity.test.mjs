@@ -129,3 +129,49 @@ test('fresh list replaces obsolete store fields and a local tick recovers an inc
   assert.equal(row.observationAge, '45 秒前检查');
   page.onUnload();
 });
+
+test('pickup shortcut finds a later active result without sorting, filtering or sending another request', t => {
+  let now = NOW;
+  t.mock.method(Date, 'now', () => now);
+  const { rt, page } = present([store('R001', 240000)]);
+  const scrolls = [];
+  rt.wx.pageScrollTo = options => scrolls.push(options.selector);
+  page.visible = true;
+  page.pageNow = () => now;
+  const target = (followId, patch) => ({ followId, partNumber: followId, status: 'active', stores: [store('R002', 90000)], ...patch });
+  const follows = [page.data.follows[0], target('paused', { status: 'paused' }), target('limited', { latestRestricted: true }),
+    target('current', {}), target('expired', { status: 'expired' })];
+  page.setData({ follows, followsLoaded: true, ready: true, deadlineCount: 1 });
+  page.refreshFollowPresentation();
+  assert.equal(page.data.pickupJumpId, 'current');
+  page.onLocatePickup();
+  assert.deepEqual(scrolls, ['#follow-entry-3']);
+  assert.equal(page.data.deadlineCount, 1);
+  assert.equal(page.data.stockOverview.tone, 'warn');
+  assert.deepEqual(Array.from(page.data.follows, row => row.followId), ['f1', 'paused', 'limited', 'current', 'expired']);
+  page.setData({ networkOffline: true });
+  page.onLocatePickup();
+  page.setData({ networkOffline: false });
+  now += 45000;
+  page.onLocatePickup();
+  assert.equal(page.data.pickupJumpId, '');
+  assert.deepEqual(scrolls, ['#follow-entry-3']);
+  assert.equal(rt.calls.length, 0);
+});
+
+test('a pickup dialog left open beyond expiry cannot copy stale store data', t => {
+  let now = NOW;
+  t.mock.method(Date, 'now', () => now);
+  const { rt, page } = present([store('R001', 60000)], { productTitle: '' });
+  page.pageNow = () => now;
+  page.visible = true;
+  rt.wx.setClipboardData = () => assert.fail('expired store copied');
+  page.onPickupInfo({ currentTarget: { dataset: { id: 'f1' } } });
+  const dialog = rt.messages.find(message => message.title === '最近观测可取货');
+  assert.match(dialog.content, /SKU-A/);
+  now += 65000;
+  dialog.success({ confirm: true });
+  assert.equal(page.data.follows[0].hasAvailable, false);
+  assert.ok(rt.messages.some(message => typeof message === 'string' && /已过期/.test(message)));
+  assert.equal(rt.calls.length, 0);
+});

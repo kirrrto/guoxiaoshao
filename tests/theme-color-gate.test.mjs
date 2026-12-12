@@ -123,3 +123,25 @@ test('color audit refuses active element and ancestor group opacity instead of p
     assert.equal(report.passed, false);
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
+
+test('finish chip contrast uses the visible name and its own typography, not the adjacent product tile', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'gxs-finish-contrast-'));
+  try {
+    sampledPreview(directory, `<!doctype html><style>
+      .finish-chip{display:flex;width:200px;height:60px;font-size:20px;align-items:center;background:black;color:white}
+      .tile{width:90px;height:60px;background:white}
+      .choice-label{font-size:13px}
+      .bad{color:#333}
+    </style>
+    <div class="chip finish-chip on"><div class="tile"></div><span class="choice-label">Readable</span></div>
+    <div class="chip finish-chip on"><div class="tile"></div><span class="choice-label bad">Faint</span></div>`);
+    const result = spawnSync(process.execPath, ['tools/ui-preview/check-theme-colors.mjs', directory, directory, '--dark'], { encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stderr);
+    const report = JSON.parse(fs.readFileSync(path.join(directory, 'theme-colors-dark.json'), 'utf8'));
+    assert.equal(report.records.length, 2);
+    assert.equal(report.excluded.length, 0);
+    assert.equal(report.records[0].minRatio, 21);
+    assert.equal(report.records[0].fontSize, 13);
+    assert.deepEqual(report.records.filter(r => r.belowTarget).map(r => r.label), ['Faint']);
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});

@@ -38,11 +38,14 @@ try {
       const selector = 'button:not(.preview-native-tab-item), .preview-native-tab-label, .settings-link, .service-link, .retry-link, .chip.on, .segment.on, .scroll-tabs .tab.on, [style*="color: var(--green-dark)"], input[placeholder], textarea[placeholder], .configuration-scope .small, .configuration-chip-name, .configuration-range > span, .result-product-placeholder, .image-placeholder';
       const controls = [...document.querySelectorAll(selector)].filter(e => e.getBoundingClientRect().width && (e.matches('input, textarea') ? !e.value && e.getAttribute('placeholder')?.trim() : e.textContent.trim()));
       const data = controls.map((element, index) => {
-        element.dataset.colorAudit = index;
+        // Image tiles and the caption below them can have opposite backgrounds.
+        // Retain button semantics, but sample its actual text box and ancestors.
+        const sample = element.querySelector('.pickup-category-label, .finish-chip .choice-label') || element;
+        sample.dataset.colorAudit = index;
         const placeholder = element.matches('input, textarea'), style = getComputedStyle(element), parent = element.closest('button');
-        const textStyle = placeholder ? getComputedStyle(element, '::placeholder') : style;
+        const textStyle = placeholder ? getComputedStyle(element, '::placeholder') : getComputedStyle(sample);
         const groupOpacity = [];
-        for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
+        for (let ancestor = sample; ancestor; ancestor = ancestor.parentElement) {
           const opacity = Number(getComputedStyle(ancestor).opacity);
           if (opacity > 0 && opacity < 1) groupOpacity.push({ tag: ancestor.tagName, className: ancestor.className, opacity });
         }
@@ -112,6 +115,7 @@ report.method = 'Up to nine rendered background samples per control after scroll
 report.failures = colorAuditFailures(records);
 report.summary.unsupportedMeasurements = records.filter(record => record.measurementError).length;
 report.method += ' Active controls with element/ancestor group opacity between 0 and 1 fail closed as unsupported_group_opacity; their already-composited surfaces cannot safely be combined with opaque foreground colors.';
+report.method += ' Product category buttons and finish chips use the visible caption rectangle, excluding their separate image tile.';
 report.passed = report.failures.length === 0;
 fs.writeFileSync(path.join(output, colorScheme === 'dark' ? 'theme-colors-dark.json' : 'theme-colors.json'), JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report.summary));

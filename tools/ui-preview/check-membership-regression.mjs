@@ -44,7 +44,8 @@ try {
     ['184px centered packages', () => document.querySelectorAll('.membership-package').forEach(e => { e.style.setProperty('width', '184px', 'important'); e.style.setProperty('margin-inline', 'auto', 'important'); }), /does not fill its container/],
     ['narrow plan heading', () => document.querySelector('.membership-package-heading').style.setProperty('max-width', '32px', 'important'), /heading is a narrow text column/],
     ['missing utility icon', () => document.querySelector('.account-link img').remove(), /missing a visible loaded icon/],
-    ['pass mark moved to the query balance', () => document.querySelector('.quota-summary').append(document.querySelector('.member-pass-watermark')), /pass watermark did not load/i],
+    ['identity mark moved to the query balance', () => document.querySelector('.quota-summary').append(document.querySelector('.account-logo img')), /exactly one loaded account brand mark/i],
+    ['duplicate mark on the pass', () => document.querySelector('.member-pass').append(document.querySelector('.account-logo img').cloneNode()), /exactly one loaded account brand mark/i],
     ['hidden plan price', () => { document.querySelector('.membership-package-pricing').style.display = 'none'; }, /missing visible pricing/],
     ['oversized primary action', () => document.querySelector('.payment-entry').style.setProperty('font-size', '44px', 'important'), /Text is off the type scale: 44px/],
   ];

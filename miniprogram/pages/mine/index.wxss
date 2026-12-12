@@ -46,25 +46,29 @@
   background-image: var(--pass-fill);
   color: var(--pass-text);
 }
-.member-pass-watermark { position: absolute; right: var(--sp-16); top: var(--sp-12); width: 36px; height: 36px; opacity: 0.82; }
-.member-pass-title { position: relative; padding-right: var(--sp-40); font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); }
-.member-unlock-stats {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  gap: var(--sp-12);
-  margin-top: var(--sp-12);
-  padding-top: var(--sp-12);
-  border-top: 1px solid var(--pass-line);
+/* 开通时，所选权益与套餐列表共用一个托盘。已有会员保留独立通行证。 */
+.member-vip-offer {
+  margin-bottom: 0;
+  padding-bottom: var(--sp-12);
+  border: 0;
+  border-radius: var(--radius-tray) var(--radius-tray) 0 0;
+  background: var(--surface);
 }
-.member-unlock-stat { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-4); }
-.member-unlock-stat + .member-unlock-stat { padding-left: var(--sp-12); border-left: 1px solid var(--pass-line); }
-.member-unlock-label { color: var(--pass-text-2); font-size: var(--fs-caption); line-height: var(--lh-snug); }
-.member-unlock-value { font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); }
+.member-pass-title { font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); }
+.member-unlock-stats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: var(--sp-8);
+  margin-top: var(--sp-16);
+}
+.member-unlock-stat { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-4); overflow-wrap: anywhere; }
+.member-unlock-label { color: var(--pass-text-2); font-size: var(--fs-sub); line-height: var(--lh-snug); }
+.member-unlock-value { margin-top: auto; font-size: var(--fs-display); font-weight: 600; line-height: var(--lh-tight); }
+.member-unlock-scope { display: flex; align-items: center; min-height: calc(var(--fs-display) * var(--lh-tight)); font-size: var(--fs-headline); }
 .member-unlock-value--muted { color: var(--pass-text-2); }
 .member-unlock-unit { color: var(--pass-text-2); font-size: var(--fs-sub); font-weight: 400; }
 
-.member-overview { position: relative; display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-4) var(--sp-12); padding-right: var(--sp-40); }
+.member-overview { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-4) var(--sp-12); }
 .member-renewal { display: flex; align-items: baseline; gap: var(--sp-4); font-size: var(--fs-sub); font-weight: 400; line-height: var(--lh-tight); }
 .member-renewal-label { color: var(--pass-text-2); font-size: var(--fs-sub); font-weight: 400; }
 .member-renewal-days { font-size: var(--fs-display); font-weight: 600; line-height: var(--lh-tight); }
@@ -74,7 +78,8 @@
   position: relative;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-12) var(--sp-20);
+  justify-content: space-between;
+  gap: var(--sp-8);
   margin-top: var(--sp-16);
   padding-top: var(--sp-12);
   border-top: 1px solid var(--pass-line);
@@ -117,7 +122,8 @@
 /* 套餐整行可选，单选标志和底色一起表示选中。 */
 .membership-shop { margin-bottom: var(--sp-12); }
 .membership-shop-heading.section-heading { margin-top: 0; }
-.membership-packages { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-4); border-radius: var(--radius-tray); background: var(--surface); }
+.membership-packages { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-8); border-radius: var(--radius-tray); background: var(--surface); }
+.membership-packages-joined, .checkout-plan-summary + .membership-packages { padding-top: 0; border-radius: 0 0 var(--radius-tray) var(--radius-tray); }
 .membership-packages .membership-package {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -126,9 +132,9 @@
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  min-height: 68px;
+  min-height: 64px;
   margin: 0;
-  padding: var(--sp-12);
+  padding: var(--sp-8);
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -139,23 +145,34 @@
   text-align: left;
   transition: background-color var(--dur-fast) var(--ease);
 }
-.membership-packages .membership-package-selected { background: var(--green-soft); }
+.membership-packages .membership-package-selected { background: var(--surface-top); }
 .membership-packages .membership-package[disabled] { background: transparent; color: var(--text); opacity: 0.5; }
-.membership-packages .membership-package-selected[disabled] { background: var(--green-soft); }
+.membership-packages .membership-package-selected[disabled] { background: var(--surface-top); }
 .membership-packages .membership-package-pressed { background: var(--pressed); }
 .membership-package-radio { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1.5px solid var(--text-3); border-radius: 50%; color: transparent; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .membership-package-radio .ui-check { margin-bottom: var(--sp-2); }
 .membership-package-selected .membership-package-radio { border-color: var(--green); background: var(--green); color: var(--green-ink); }
-.membership-package-heading { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
-.membership-package-name-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-8); min-width: 0; }
+.membership-package-heading { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+.membership-package-name-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-8); min-width: 0; }
 .membership-package-name { font-size: var(--fs-headline); font-weight: 600; }
 .membership-package-duration, .membership-package-benefit { color: var(--text-2); font-size: var(--fs-sub); }
-.checkout-plan-summary { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0 0 var(--sp-12); color: var(--text-2); font-size: var(--fs-sub); }
-.checkout-plan-summary .bold { margin-bottom: var(--sp-2); color: var(--text); font-size: var(--fs-body); }
+.checkout-plan-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-16) var(--sp-16) var(--sp-12);
+  border-radius: var(--radius-tray) var(--radius-tray) 0 0;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-sub);
+}
+.checkout-plan-summary .bold { margin-bottom: var(--sp-2); color: var(--text); font-size: var(--fs-headline); }
 .membership-package-pricing { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); min-width: 0; }
 .membership-package-price { font-size: var(--fs-headline); font-weight: 600; white-space: nowrap; }
-.membership-package-price-note { display: flex; align-items: baseline; gap: var(--sp-8); color: var(--text-3); font-size: var(--fs-caption); white-space: nowrap; }
+.membership-package-price-note { display: flex; align-items: baseline; justify-content: flex-end; flex-wrap: wrap; gap: 0 var(--sp-8); max-width: min(38vw, 164px); color: var(--text-3); font-size: var(--fs-caption); }
+.membership-standard-price, .membership-daily-price { white-space: nowrap; }
 .membership-standard-price { text-decoration: line-through; }
+.membership-access-note { margin: var(--sp-12) var(--sp-4) 0; font-size: var(--fs-sub); color: var(--text-2); line-height: var(--lh-snug); }
 .membership-extension { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-12) var(--sp-4) 0; color: var(--text-2); font-size: var(--fs-sub); }
 .membership-extension-detail { color: var(--text); }
 .payment-entry.btn { margin-top: var(--sp-12); }
@@ -267,13 +284,25 @@
 .release-page-count { min-width: var(--tap); color: var(--text-2); font-size: var(--fs-sub); text-align: center; }
 .release-notes-collapse.ui-action { margin-left: auto; }
 
-/* 普通手机上分行显示两种参考价，让大字号下的套餐和名额仍然可读。 */
-@media (max-width: 400px) {
-  .membership-package-price-note { flex-direction: column; align-items: flex-end; gap: 0; }
+/* 较长的英文单位与状态改为成对排列，避免单词被拆成多行。 */
+.membership-english .member-delivery-grid { flex-direction: column; gap: 0; }
+.membership-english .member-delivery-cell.member-delivery-cell { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-8); }
+.membership-english .member-delivery-total { white-space: normal; }
+.membership-english .member-delivery-value { flex-wrap: wrap; justify-content: flex-end; text-align: right; gap: var(--sp-4); }
+@media (max-width: 440px), (min-width: 900px) and (max-width: 980px) {
+  .membership-english .membership-daily-price { display: none; }
+  .membership-english .member-unlock-stats { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); margin-top: var(--sp-12); }
+  .membership-english .member-unlock-stat { flex-direction: row; justify-content: space-between; align-items: baseline; }
+  .membership-english .member-unlock-value { font-size: var(--fs-headline); min-height: 0; }
 }
 /* 最窄的屏幕把名额与标价留给主信息，日均价让位。 */
 @media (max-width: 340px) {
   .membership-daily-price { display: none; }
+  .membership-packages .membership-package { column-gap: var(--sp-8); }
+  .member-unlock-stats { gap: var(--sp-4); }
+  .member-delivery-grid { flex-direction: column; gap: 0; }
+  .member-delivery-cell.member-delivery-cell { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-8); }
+  .member-delivery-value { flex-wrap: wrap; justify-content: flex-end; }
 }
 @media (prefers-reduced-motion: reduce) {
   .membership-packages .membership-package, .membership-package-radio { transition: none; }

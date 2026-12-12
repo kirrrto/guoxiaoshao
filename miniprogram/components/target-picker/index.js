@@ -1,5 +1,5 @@
 const languageUI = require('../../utils/language');
-const { productThumbnailUrl } = require('../../utils/product-image-fit');
+const { productThumbnailUrl, productImageFit } = require('../../utils/product-image-fit');
 /** Cascading filters use only model/attributes supplied by the catalog. */
 const { sortFamilies, sortModels, compareCapacities, storeMatches } = require('../../utils/catalog-order');
 const { currentCatalog } = require('../../utils/store');
@@ -12,6 +12,15 @@ const capacityOf = p => (p.attributes || {}).capacity || '标准配置';
 const colorOf = p => (p.attributes || {}).color || '标准外观';
 const compareColors = (a, b) => a.localeCompare(b, 'zh-CN') || (a < b ? -1 : a > b ? 1 : 0);
 const modelOf = p => p.model || p.familyName || p.familyKey;
+// Some catalog translations exist only for the complete title. Split the
+// translated name for display without changing the SKU or the saved title.
+function previewText(product) {
+  const title = languageUI.t(product.title || product.partNumber || '').replace(/\s+/g, ' ').trim();
+  const model = languageUI.t(modelOf(product));
+  if (!model || !title.startsWith(model + ' ')) return { heading: title, detail: '' };
+  // The line break already separates the model from the finish.
+  return { heading: model, detail: title.slice(model.length + 1).replace(/^[-–—] /, '') };
+}
 const configurationKeys = ['chipName', 'chip', 'finish', 'connection', 'charging'];
 const configurationLabelOf = p => configurationKeys.map(key => (p.attributes || {})[key]).filter(Boolean).join(' · ') || p.title;
 const selectionTitleOf = p => p.category === 'mac'
@@ -25,6 +34,19 @@ const specSummaryOf = p => {
 const own = (source, key) => Object.prototype.hasOwnProperty.call(source, key);
 const HOT_CITY_NAMES = ['上海', '北京', '深圳', '广州', '杭州', '成都'];
 const STORE_REVIEW_NOTE = '已按当前门店目录更新选择，请核对。';
+// A finish is pictured only when every variant at the active capacity agrees
+// on one verified local rendition, distinct from the other finishes.
+function finishChoices(products, colors) {
+  if (colors.length < 2) return [];
+  const byColor = new Map();
+  for (const product of products) {
+    const color = colorOf(product);
+    const src = productThumbnailUrl(product.imageUrl, 'card', product.partNumber);
+    byColor.set(color, byColor.has(color) && byColor.get(color) !== src ? '' : src);
+  }
+  const urls = colors.map(color => byColor.get(color));
+  return urls.map((src, i) => ({ label: colors[i], imageDisplayUrl: src && urls.indexOf(src) === urls.lastIndexOf(src) ? src : '' }));
+}
 Component(require('../../utils/language').component('target-picker', {
   properties: {
     // Pages bind only the catalog version. The indexed catalog is read from the
@@ -34,8 +56,8 @@ Component(require('../../utils/language').component('target-picker', {
     disabled: { type: Boolean, value: false },
     maxStores: { type: Number, value: 3 }, supportedOnly: { type: Boolean, value: false, observer: 'onSupportedOnlyChange' }, storesOptional: { type: Boolean, value: false },
   },
-  data: { categories: [], categoryIndex: 0, families: [], familyNames: [], familyIndex: 0,
-    models: [], modelIndex: 0, memories: [], memoryIndex: 0, capacities: [], capacityIndex: 0, colors: [], colorIndex: 0,
+  data: { categories: [], categoryIndex: 0, categoriesExpanded: false, families: [], familyNames: [], familyIndex: 0,
+    models: [], modelIndex: 0, memories: [], memoryIndex: 0, capacities: [], capacityIndex: 0, colors: [], finishChoices: [], colorIndex: 0,
     candidates: [], productTitles: [], productIndex: 0, product: null, imageFailed: false,
     officialConfiguration: null, configurationsExpanded: false, copyingConfigurationLink: false, configurationLinkError: '',
     cities: [], hotCities: [], cityIndex: 0, cityStores: [], selectedStores: [], selectionNote: '', searchKeyword: '', searchActive: false, searchResults: [] },
@@ -69,10 +91,11 @@ Component(require('../../utils/language').component('target-picker', {
     onCatalog(catalog) {
       if (!catalog || !catalog.categories) return;
       this.batch(() => {
-        this.sourceCatalog = catalog;
         const current = this.read('product');
         const previousPart = current ? current.partNumber : this.unavailablePartNumber;
         const previous = this.pendingValue || (previousPart ? { partNumber: previousPart, storeNumbers: this.selectedStoreNumbers() } : this.data.value);
+        if (!this.sourceCatalog) this.stage({ categoriesExpanded: !previous?.partNumber });
+        this.sourceCatalog = catalog;
         // Lookup tables and full candidates stay in the logic layer. setData only
         // carries fields that this component actually renders.
         this.sourceProductByPart = {};
@@ -105,7 +128,7 @@ Component(require('../../utils/language').component('target-picker', {
         if (!this.catalogCategories.length) {
           this.currentCandidates = [];
           this.stage({ categoryIndex: 0, families: [], familyNames: [], familyIndex: 0, models: [], modelIndex: 0,
-            memories: [], memoryIndex: 0, capacities: [], capacityIndex: 0, colors: [], colorIndex: 0, candidates: [], productTitles: [], productIndex: 0,
+            memories: [], memoryIndex: 0, capacities: [], capacityIndex: 0, colors: [], finishChoices: [], colorIndex: 0, candidates: [], productTitles: [], productIndex: 0,
             product: null, selectedStores: [], imageFailed: false, officialConfiguration: null, configurationsExpanded: false, configurationLinkError: '', selectionNote: this.emptyCatalogNote() });
         } else if (!previous || !own(this.productByPart, previous.partNumber)) {
           this.selectCategory(0, true);
@@ -118,7 +141,10 @@ Component(require('../../utils/language').component('target-picker', {
     onValue(value) {
       if (!value) return;
       if (!this.catalogCategories) { this.pendingValue = value; return; }
-      this.batch(() => this.applyValue(value));
+      this.batch(() => {
+        if (value.partNumber) this.stage({ categoriesExpanded: false });
+        this.applyValue(value);
+      });
     },
     onSupportedOnlyChange() { if (this.sourceCatalog) this.onCatalog(this.sourceCatalog); },
     emptyCatalogNote() { return this.data.supportedOnly ? '当前暂无可关注配置，请稍后刷新。' : '产品目录尚未就绪，请稍后刷新。'; },
@@ -257,19 +283,36 @@ Component(require('../../utils/language').component('target-picker', {
       this.currentCandidates = candidates;
       // Visible options always describe a real draft SKU. The sheet's Save
       // action commits it; changing a filter needs no additional confirmation.
-      this.stage({ models, modelIndex, memories, memoryIndex, capacities, capacityIndex, colors, colorIndex, candidates: candidates.map(p => ({ partNumber: p.partNumber })),
+      this.stage({ models, modelIndex, memories, memoryIndex, capacities, capacityIndex, colors, finishChoices: finishChoices(byCapacity, colors), colorIndex, candidates: candidates.map(p => ({ partNumber: p.partNumber })),
         productTitles: candidates.map((p, index) => labels.indexOf(labels[index]) !== labels.lastIndexOf(labels[index]) ? `${labels[index]} · ${p.partNumber}` : labels[index]), productIndex,
         product: chosen ? this.publicProduct(chosen) : null, imageFailed: false, selectionNote });
     },
-    publicProduct(p) { return { partNumber: p.partNumber, title: p.title, selectionTitle: selectionTitleOf(p), configurationLabel: configurationLabelOf(p), specSummary: specSummaryOf(p), model: p.model, familyName: p.familyName, category: p.category,
+    onInterfaceLanguage() {
+      const product = this.data.product;
+      if (!product) return;
+      const { heading, detail } = previewText(product);
+      if (product.heading !== heading || product.detail !== detail) {
+        this.setData({ 'product.heading': heading, 'product.detail': detail });
+      }
+    },
+    publicProduct(p) {
+      return { partNumber: p.partNumber, title: p.title, ...previewText(p), selectionTitle: selectionTitleOf(p), configurationLabel: configurationLabelOf(p), specSummary: specSummaryOf(p), model: p.model, familyName: p.familyName, category: p.category,
       supported: canMonitor(p), querySupported: canQuery(p), monitorSupported: canMonitor(p), targetType: p.targetType || 'retail',
       comingSoon: p.comingSoon, priceCny: p.priceCny, verificationStatus: p.verificationStatus,
-      imageUrl: p.imageUrl || '', imageDisplayUrl: productThumbnailUrl(p.imageUrl, 'card', p.partNumber), imageAlt: p.imageAlt || p.title, attributes: p.attributes || {} }; },
+      imageUrl: p.imageUrl || '', imageFitClass: productImageFit(p.imageUrl), imageDisplayUrl: productThumbnailUrl(p.imageUrl, 'card', p.partNumber), imageAlt: p.imageAlt || p.title, attributes: p.attributes || {} }; },
+    onToggleCategories() {
+      if (this.isInteractionLocked() || !this.data.product) return;
+      this.setData({ categoriesExpanded: !this.data.categoriesExpanded });
+    },
     onCategoryTap(e) {
       const index = Number(e.currentTarget.dataset.index);
-      if (this.isInteractionLocked() || (this.data.product && index === this.data.categoryIndex)) return;
+      if (this.isInteractionLocked() || !this.catalogCategories[index]) return;
+      if (this.data.product && index === this.data.categoryIndex) {
+        if (this.data.categoriesExpanded) this.setData({ categoriesExpanded: false });
+        return;
+      }
       confirmTap();
-      this.batch(() => this.selectCategory(index));
+      this.batch(() => { this.stage({ categoriesExpanded: false }); this.selectCategory(index); });
     },
     onFamilyChange(e) { if (this.isInteractionLocked()) return; this.batch(() => this.selectFamily(Number(e.detail.value))); },
     onModelChange(e) {
@@ -301,9 +344,22 @@ Component(require('../../utils/language').component('target-picker', {
       });
     },
     onCapacityTap(e) { if (!this.isInteractionLocked()) confirmTap(); this.onCapacityChange({ detail: { value: e.currentTarget.dataset.index } }); },
-    onColorTap(e) { if (this.isInteractionLocked()) return; confirmTap(); this.batch(() => { this.updateFilters({ ...this.currentAttributes(), color: this.data.colors[Number(e.currentTarget.dataset.index)] }); this.emit(); }); },
+    onColorTap(e) {
+      const index = Number(e.currentTarget.dataset.index);
+      if (this.isInteractionLocked() || !this.data.colors[index] || (this.data.product && index === this.data.colorIndex)) return;
+      confirmTap();
+      this.batch(() => { this.updateFilters({ ...this.currentAttributes(), color: this.data.colors[index] }); this.emit(); });
+    },
     onProductChange(e) { if (this.isInteractionLocked()) return; const p = this.currentCandidates[Number(e.detail.value)]; if (!p) return; this.unavailablePartNumber = null; this.setData({ productIndex: Number(e.detail.value), product: this.publicProduct(p), imageFailed: false, selectionNote: this.storeReviewNote() }); this.emit(); },
-    onImageError() { this.setData({ imageFailed: true }); },
+    onImageError(e) {
+      const src = e?.currentTarget?.dataset?.src;
+      if (src && src !== this.data.product?.imageDisplayUrl) return;
+      if (!this.data.imageFailed) this.setData({ imageFailed: true });
+    },
+    onFinishImageError(e) {
+      const { index, src } = e.currentTarget.dataset;
+      if (src && this.data.finishChoices[index]?.imageDisplayUrl === src) this.setData({ [`finishChoices[${index}].imageDisplayUrl`]: '' });
+    },
     selectedStoreNumbers() {
       return this.pendingStoreNumbers ? this.pendingStoreNumbers.slice() : this.read('selectedStores').map(s => s.storeNumber);
     },

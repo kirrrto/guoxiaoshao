@@ -63,7 +63,13 @@ try {
             checks.fits = document.documentElement.scrollWidth <= innerWidth + 1;
             if (name === 'query-v350-query-first') {
               const title = find('.pickup-intro-title')?.textContent.trim();
-              checks.textOnlyIntro = Boolean(title) && !find('.selection-card img') && find('.pickup-intro')?.innerText.trim() === title;
+              checks.textOnlyIntro = Boolean(title) && !find('.selection-card img:not(.pickup-category-image)') && find('.pickup-intro')?.innerText.trim() === title;
+              const shortcuts = [...document.querySelectorAll('button.pickup-category')];
+              checks.shortcuts = shortcuts.length === 6 && shortcuts.every(button => {
+                const image = button.querySelector('img');
+                const bounds = button.getBoundingClientRect();
+                return image?.naturalWidth && button.innerText.trim() && bounds.height >= 44 && bounds.width >= 44;
+              }) && before('.pickup-categories', '.selection-empty button');
               checks.noPrematureQuota = !find('.pickup-quota') && before('.pickup-intro-title', '.selection-empty button');
               checks.firstAction = target('.selection-empty button') && before('.selection-empty button', '.query-guide-entry');
               checks.aboveTab = before('.selection-empty button', '.preview-native-tabbar');

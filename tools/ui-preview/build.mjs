@@ -1323,7 +1323,7 @@ for (const scenario of scenarios) {
       const expectedMembership = (membershipNativePreview || v2Preview || baselinePreview && !['error', 'loading'].includes(scenario)) && pageName === 'mine' ? {
         accountHeader: !page.data.contextualCheckout || !page.data.checkoutTarget || page.data.membership.active,
         active: page.data.membership.active,
-        offer: !page.data.membership.active && !page.data.paymentPendingId && (!page.data.contextualCheckout || !page.data.checkoutTarget),
+        offer: Boolean(page.data.showPurchaseShop && page.data.boot.paymentReady && page.data.displayMemberProducts.length) && !page.data.membership.active && !page.data.paymentPendingId && (!page.data.contextualCheckout || !page.data.checkoutTarget),
         currentPlanId: page.data.membership.planId,
         selectedOffer: !page.data.paymentPendingId && page.data.membershipUpgradeOpen && page.data.displayMemberProducts.length
           ? (!page.data.membership.active && (!page.data.contextualCheckout || !page.data.checkoutTarget)

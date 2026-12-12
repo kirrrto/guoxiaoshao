@@ -11,11 +11,14 @@
 .mt { margin-top: var(--sp-12); }
 
 /* ── 当前选择、分区标题 ───────────────────────────────── */
-.picker-current-summary { position: sticky; top: 0; z-index: 1; margin-bottom: var(--sp-12); padding: var(--sp-4) 0 var(--sp-12); border-bottom: 1px solid var(--line); background: var(--elevated); line-height: var(--lh-snug); }
-.picker-section-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-8); min-width: 0; margin: 0 0 var(--sp-12); font-size: var(--fs-headline); font-weight: 600; line-height: var(--lh-snug); }
+.picker-current-summary { position: sticky; top: 0; z-index: 1; padding: var(--sp-4) 0 var(--sp-12); border-bottom: 1px solid var(--line); background: var(--elevated); line-height: var(--lh-snug); }
+.picker-current-summary--long { position: static; }
+.picker-section-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-8); min-width: 0; min-height: var(--tap); margin: 0; font-size: var(--fs-headline); font-weight: 600; line-height: var(--lh-snug); }
+.category-toggle { min-height: var(--btn-height); }
+.category-name { margin-left: auto; color: var(--text-2); font-size: var(--fs-body); font-weight: 400; }
 .picker-store-heading { margin: var(--sp-20) 0 var(--sp-12); padding-top: var(--sp-16); border-top: 1px solid var(--line); }
 .picker-count { margin-left: auto; color: var(--text-2); font-size: var(--fs-sub); font-weight: 400; }
-.section-label { margin: var(--sp-16) 0 var(--sp-8); color: var(--text-3); font-size: var(--fs-sub); line-height: var(--lh-snug); }
+.section-label { margin: var(--sp-16) 0 var(--sp-8); color: var(--text); font-size: var(--fs-body); font-weight: 600; line-height: var(--lh-snug); }
 
 /* ── 选项 ─────────────────────────────────────────────── */
 .chips { display: flex; flex-wrap: wrap; gap: var(--sp-8); }
@@ -36,24 +39,37 @@
 }
 .chip.on { border-color: var(--text); background: var(--elevated); color: var(--text); }
 .choice-chip.on, .selected-chip.on { border-color: transparent; background: var(--green-soft); color: var(--green-text); }
-.chip.is-pressed, .store-result.is-pressed { opacity: 0.6; }
+.chip.is-pressed, .store-result.is-pressed, .category-toggle.is-pressed { opacity: 0.6; }
 /* 固定列宽：类别三列，内存与容量三列，颜色两列。 */
-.category-chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.category-chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-bottom: var(--sp-8); }
 .category-chips .chip { justify-content: center; min-width: 0; padding: var(--sp-8) var(--sp-4); text-align: center; white-space: nowrap; }
 .choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .memory-chips, .capacity-chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.choice-grid--pair, .choice-grid--four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .choice-chip { position: relative; justify-content: center; min-width: 0; padding: var(--sp-8) var(--sp-24) var(--sp-8) var(--sp-8); text-align: center; }
 .choice-label { min-width: 0; max-width: 100%; }
+.finish-chip { min-height: 56px; gap: var(--sp-8); }
+.finish-image-box { flex: none; width: 32px; height: 36px; border-radius: var(--radius-tile); background: var(--image-tile); overflow: hidden; }
+.finish-image { display: block; width: 100%; height: 100%; mix-blend-mode: var(--image-blend); }
+.finish-chip .choice-label { font-size: var(--fs-sub); }
+@media (min-width: 375px) and (max-width: 899px) {
+  .choice-grid--four { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-4); }
+  .choice-grid--four .choice-chip { padding: var(--sp-8) var(--sp-20) var(--sp-8) var(--sp-4); }
+  .choice-grid--four .choice-label { font-size: var(--fs-sub); }
+  .choice-grid--four .choice-check { right: 4px; }
+}
 .choice-check { position: absolute; right: 7px; top: 50%; display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; opacity: 0; transform: translateY(-50%); transition: opacity var(--dur-fast) var(--ease); }
 .choice-check-visible { opacity: 1; }
 .picker-check { width: 4px; height: 8px; margin-bottom: var(--sp-2); border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(40deg); }
 .picker-chevron { flex: none; width: 7px; height: 7px; margin: 0 var(--sp-2); border-top: 1.5px solid var(--text-3); border-right: 1.5px solid var(--text-3); transform: rotate(45deg); transition: transform var(--dur) var(--ease-out); }
+.picker-chevron--up { transform: rotate(-45deg); }
+.picker-chevron--down { transform: rotate(135deg); }
 .picker-close { position: relative; flex: none; width: 10px; height: 10px; }
 .picker-close::before, .picker-close::after { content: ''; position: absolute; left: 0; top: 4px; width: 10px; height: 2px; border-radius: var(--radius-pill); background: currentColor; }
 .picker-close::before { transform: rotate(45deg); }
 .picker-close::after { transform: rotate(-45deg); }
 
-.field { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-12); min-width: 0; min-height: 52px; padding: var(--sp-8) 0; border-bottom: 1px solid var(--line); }
+.field { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-12); min-width: 0; min-height: var(--tap); padding: var(--sp-8) 0; border-bottom: 1px solid var(--line); }
 .field-summary { min-height: var(--tap); }
 .label { flex: 0 0 auto; max-width: 30%; color: var(--text-2); }
 .value { flex: 1 1 0; min-width: 0; color: var(--text); text-align: right; overflow-wrap: anywhere; }
@@ -61,10 +77,15 @@
 /* ── 配置预览与提示 ───────────────────────────────────── */
 .banner { padding: var(--sp-12); border-radius: var(--radius-control); background: var(--control); color: var(--text-2); line-height: var(--lh-normal); overflow-wrap: anywhere; }
 .banner-warn { background: var(--warn-soft); color: var(--warn); }
-.product-preview { display: flex; align-items: center; gap: var(--sp-12); min-width: 0; padding-top: var(--sp-12); }
-.product-image-box { flex: none; width: 56px; height: 64px; overflow: hidden; border-radius: var(--radius-tile); background: var(--image-tile); }
+.product-preview { display: flex; align-items: center; gap: var(--sp-16); min-width: 0; }
+.product-image-box { flex: none; width: 76px; height: 88px; overflow: hidden; border-radius: var(--radius-control); background: var(--image-tile); }
 .product-image-box--empty { background: transparent; border: 1px solid var(--line); }
-.product-image { display: block; width: 56px; height: 64px; mix-blend-mode: var(--image-blend); }
+.product-image { display: block; width: 100%; height: 100%; mix-blend-mode: var(--image-blend); }
+.product-image-fit-pro { transform: translateY(-3.8%) scale(1.31); }
+.product-image-fit-max { transform: translateY(0.3%) scale(1.22); }
+.product-title { font-size: var(--fs-headline); font-weight: 600; line-height: var(--lh-tight); }
+.product-detail { margin-top: var(--sp-2); font-size: var(--fs-body); }
+.product-price { margin-top: var(--sp-4); color: var(--text-2); font-size: var(--fs-sub); }
 .image-placeholder { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; color: var(--text-3); font-size: var(--fs-caption); text-align: center; }
 .product-copy { flex: 1 1 0; min-width: 0; line-height: var(--lh-snug); overflow-wrap: anywhere; }
 
@@ -104,7 +125,7 @@
 .store-search { display: flex; align-items: center; gap: var(--sp-8); min-height: var(--btn-height); padding: 0 var(--sp-4) 0 var(--sp-12); border-radius: var(--radius-control); background: var(--control); }
 .search-glass { position: relative; flex: none; width: 13px; height: 13px; margin-right: var(--sp-4); border: 2px solid var(--text-3); border-radius: 50%; }
 .search-glass::after { content: ''; position: absolute; right: -5px; bottom: -3px; width: 6px; height: 2px; border-radius: var(--radius-pill); background: var(--text-3); transform: rotate(45deg); }
-.search-input { display: block; flex: 1 1 0; width: 0; min-width: 0; height: var(--tap); min-height: var(--tap); padding: 0; background: transparent; color: var(--text); font-size: var(--fs-body); line-height: var(--lh-snug); }
+.search-input { display: block; flex: 1 1 0; width: 0; min-width: 0; height: var(--tap); min-height: var(--tap); padding: 0; border: 0; background: transparent; color: var(--text); font-size: var(--fs-body); line-height: var(--lh-snug); }
 .search-placeholder { color: var(--text-3); }
 .search-clear { display: flex; flex: none; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); color: var(--text-2); font-size: var(--fs-sub); }
 .search-summary { margin: var(--sp-12) 0 var(--sp-8); color: var(--text-2); font-size: var(--fs-sub); line-height: var(--lh-snug); }
