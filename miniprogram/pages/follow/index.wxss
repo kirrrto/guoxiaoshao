@@ -45,15 +45,13 @@
 .follow-image-placeholder image { width: 24px; height: 24px; }
 .follow-head { display: flex; flex: 1 1 0; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .follow-title { font-size: var(--fs-headline); line-height: var(--lh-snug); overflow-wrap: anywhere; }
-.follow-variant { color: var(--text-2); font-size: var(--fs-sub); }
-.follow-status { display: flex; align-items: center; gap: var(--sp-8); color: var(--text-2); font-size: var(--fs-sub); }
-.follow-status-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.follow-status--ok { color: var(--green-text); }
+.follow-attributes { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-12); }
+.follow-variant, .follow-status { color: var(--text-2); font-size: var(--fs-sub); line-height: var(--lh-snug); }
 .follow-status--warn { color: var(--warn); }
 .follow-note { margin-top: var(--sp-12); color: var(--text-2); font-size: var(--fs-sub); overflow-wrap: anywhere; }
 
 /* 观测行：状态词与观测时间成对出现。 */
-.follow-stock-panel { margin-top: var(--sp-16); }
+.follow-stock-panel { margin-top: var(--sp-12); }
 .follow-stock-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-2) var(--sp-12); }
 .follow-stock-state { display: flex; align-items: center; gap: var(--sp-8); min-width: 0; }
 .follow-stock-label { font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); }
@@ -61,11 +59,11 @@
 .follow-stock-time { color: var(--text-2); font-size: var(--fs-sub); }
 .follow-stock-detail { margin-top: var(--sp-4); color: var(--text-2); font-size: var(--fs-sub); overflow-wrap: anywhere; }
 .follow-partial-note { margin-top: var(--sp-4); color: var(--warn); font-size: var(--fs-sub); }
-.follow-primary-actions { margin-top: var(--sp-16); }
+.follow-primary-actions { margin-top: var(--sp-12); }
 
-/* 有货：整张卡转为薄荷绿，辅助文字随之取绿色调。 */
-.card.follow-available { background: var(--green-soft); }
-.follow-available .follow-variant, .follow-available .follow-stock-time, .follow-available .follow-stock-detail { color: var(--green-text); }
+/* 仅近期仍可取货的门店用强调色，关注开关保持中性。 */
+.follow-available .follow-stock-state { color: var(--green-text); }
+.follow-available .follow-stock-detail { font-size: var(--fs-body); color: var(--text); }
 
 .follow .follow-detail-entry {
   display: flex;
@@ -78,7 +76,7 @@
   height: auto;
   min-height: var(--tap);
   margin: var(--sp-12) 0 0;
-  padding: var(--sp-8) 0 0;
+  padding: var(--sp-8) 0;
   border: 0;
   border-top: 1px solid var(--line);
   border-radius: 0;
@@ -89,6 +87,7 @@
   line-height: var(--lh-snug);
   text-align: left;
 }
+.card.follow { padding-bottom: var(--sp-8); }
 .follow-detail-count { min-width: 0; white-space: nowrap; }
 .follow-detail-label { display: flex; flex: none; align-items: center; gap: var(--sp-8); color: var(--text); white-space: nowrap; }
 .follow-details { padding-top: var(--sp-8); }
@@ -174,6 +173,9 @@
   .follow-choice-copy { display: flex; flex: 1 1 0; flex-direction: column; gap: var(--sp-2); min-width: 0; }
   .follow-choice-title { font-weight: 600; }
   .follow-choice-meta { color: var(--text-2); font-size: var(--fs-sub); }
+  .follow-choice-stock { color: var(--text-2); font-size: var(--fs-sub); font-weight: 600; }
+  .follow-choice-stock--ok { color: var(--green-text); }
+  .follow-choice-stock--warn { color: var(--warn); }
   .follow-configurations { order: 0; }
   .follow-configurations .follow { display: none; }
   .follow-configurations .follow--selected { display: block; }

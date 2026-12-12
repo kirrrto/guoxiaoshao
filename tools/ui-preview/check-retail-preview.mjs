@@ -69,7 +69,8 @@ try {
               checks.aboveTab = before('.selection-empty button', '.preview-native-tabbar');
             } else if (name === 'query-v350-mac-studio-summary') {
               checks.productImage = Boolean(find('.selection-summary-image')?.naturalWidth && !find('.pickup-intro-image'));
-              checks.edit = target('.selection-summary-change');
+              checks.edit = target('button.selection-summary-product') && target('button.selection-summary-footer')
+                && before('.selection-summary-product', '.selection-summary-footer');
               checks.quotaBeforeQuery = Boolean(find('.pickup-quota')?.textContent.trim()) && before('.pickup-quota', '.query-submit');
             } else if (name.startsWith('follow-')) {
               const scheduled = name.endsWith('-scheduled');

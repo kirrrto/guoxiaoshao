@@ -1,6 +1,6 @@
 <wxs module="i18n" src="../../i18n/render.wxs" />
 <page-meta page-style="color-scheme:{{_themeMode || 'light'}};{{sheetVisible && !wideQueryLayout ? 'overflow:hidden;' : ''}}" />
-<view class="page tab-page query-page desktop-split-page {{ready && !loadError ? 'query-workspace' : ''}} {{sheetVisible && wideQueryLayout ? 'query-workspace--editing' : ''}}">
+<view class="page tab-page query-page desktop-split-page {{ready && !loadError ? 'query-workspace' : ''}} {{sheetVisible && wideQueryLayout ? 'query-workspace--editing' : ''}} {{!result && !querying && !queryFailureMessage ? 'query-workspace--setup' : ''}}">
   <view wx:if="{{networkOffline}}" class="network-notice" aria-role="status">{{i18n.t(ui,'网络已断开，恢复后自动刷新')}}</view>
   <view wx:if="{{loadError}}" class="card load-error" aria-role="alert">
     <view class="load-error-title">{{i18n.t(ui,'暂时没有连上')}}</view>
@@ -40,7 +40,7 @@
         <view class="pickup-intro-title">{{i18n.t(ui,'想查哪一款？')}}</view>
       </view>
       <view wx:else class="selection-summary">
-        <view class="selection-summary-product">
+        <button class="ui-disclosure selection-summary-product selection-summary-change" hover-class="ui-control-pressed" bindtap="onEditSelection" aria-label="{{i18n.t(ui,'选商品')}} {{i18n.t(ui,(selectionSummary.title))}}">
           <block wx:if="{{selectionSummary.imageDisplayUrl && !selectionImageFailed}}">
             <view wx:for="{{[selectionSummary.displayName + (selectionSummary.configuration || '')]}}" wx:for-item="enterKey" wx:for-index="enterIdx" wx:key="*this" class="product-tile selection-summary-image-box ui-product-enter"><image class="selection-summary-image {{selectionSummary.imageFitClass}}" src="{{selectionSummary.imageDisplayUrl}}" webp="{{true}}" mode="aspectFit" aria-hidden="true" binderror="onSelectionImageError" /></view>
           </block>
@@ -48,11 +48,17 @@
             <text class="selection-summary-title">{{i18n.t(ui,(selectionSummary.displayName))}}</text>
             <text wx:if="{{selectionSummary.configuration}}" class="selection-summary-spec">{{i18n.t(ui,(selectionSummary.configuration))}}</text>
           </view>
-        </view>
-        <view class="selection-summary-footer">
-          <view class="selection-summary-location"><text class="selection-summary-stores">{{i18n.t(ui,(selectionSummary.storeLabel))}}</text><text class="selection-summary-city">{{i18n.t(ui,(selectionSummary.cityLabel))}}</text></view>
-          <button class="ui-action ui-action--plain selection-summary-change" hover-class="ui-control-pressed" bindtap="onEditSelection"><text class="ui-action-label">{{i18n.t(ui,'修改')}}</text><text class="ui-chevron" aria-hidden="true"></text></button>
-        </view>
+          <view class="ui-chevron" aria-hidden="true"></view>
+        </button>
+        <button class="ui-disclosure selection-summary-footer" hover-class="ui-control-pressed" data-section="stores" bindtap="onEditSelection" aria-label="{{i18n.t(ui,'选择门店')}} {{i18n.t(ui,(selectionSummary.storeLabel))}} {{i18n.t(ui,(selectionSummary.cityLabel))}}">
+          <image class="ui-icon" src="/images/ui/store.png" mode="aspectFit" aria-hidden="true" />
+          <view class="selection-summary-location">
+            <text wx:if="{{selectionSummary.storeLabel}}" class="selection-summary-stores">{{i18n.t(ui,(selectionSummary.storeLabel))}}</text>
+            <text wx:else class="selection-summary-stores">{{i18n.t(ui,'选择门店')}}</text>
+            <text wx:if="{{selectionSummary.storeLabel}}" class="selection-summary-city">{{i18n.t(ui,(selectionSummary.cityLabel))}}</text>
+          </view>
+          <view class="ui-chevron" aria-hidden="true"></view>
+        </button>
       </view>
       <view wx:if="{{!selectionSummary}}" class="selection-empty">
         <button class="btn btn-primary btn-block" hover-class="btn-primary-pressed" bindtap="onEditSelection">{{i18n.t(ui,'选择配置与门店')}}</button>
@@ -96,10 +102,11 @@
       <view wx:elif="{{resultTargetDifferent}}" class="result-target-note result-target-different">{{i18n.t(ui,'上次查询结果 · 与当前选择不同')}}</view>
       <view class="result-receipt">
         <view class="result-receipt-line">
-          <text class="result-receipt-title">{{i18n.t(ui,(resultIsCache ? '上次保存的结果' : (queryFailureMessage || resultTargetDifferent ? '上次查询结果' : '本次查询结果')))}}</text>
+          <text class="result-receipt-title">{{i18n.t(ui,(resultIsCache ? '上次保存的结果' : (queryFailureMessage || resultTargetDifferent || querying || networkOffline ? '上次查询结果' : '本次查询结果')))}}</text>
           <text wx:if="{{!liveResultRestricted && result.product.targetType !== 'apple_cto' && result.product.partNumber}}" class="result-product-part">{{i18n.t(ui,'货号')}} <text class="mono">{{i18n.t(ui,(result.product.partNumber))}}</text></text>
         </view>
         <view wx:if="{{!liveResultRestricted}}" class="result-product-time">{{i18n.m(ui,'查询时间 {0}',[(result.queriedText)])}}</view>
+        <view wx:if="{{!liveResultRestricted && result.results.length && result.results[0].sharedFreshness}}" class="result-store-meta stale-note">{{i18n.t(ui,(result.results[0].freshnessText))}}</view>
       </view>
       <view wx:if="{{resultTargetDifferent || !selectionCanCollapse || !selectionSummary || (sheetVisible && wideQueryLayout)}}" class="result-product-row">
         <view wx:for="{{[result.queriedText + (result.product.partNumber || result.product.title)]}}" wx:for-item="resultImageKey" wx:for-index="resultImageIdx" wx:key="*this" class="product-tile result-product-media {{result.product.imageDisplayUrl ? 'ui-product-enter' : 'result-product-media--empty'}}">
@@ -112,24 +119,23 @@
       </view>
       <view wx:if="{{liveResultRestricted && resultAccessNotice}}" class="banner banner-info mt" aria-role="status">{{i18n.t(ui,(resultAccessNotice))}}</view>
       <block wx:for="{{[result.queriedText]}}" wx:for-item="resultKey" wx:for-index="resultKeyIdx" wx:key="*this">
-      <view wx:for="{{liveResultRestricted ? [] : result.results}}" wx:key="storeNumber" class="result-store ui-stagger-item {{index > 0 ? 'ui-stagger-' + (index < 5 ? index : 5) : ''}} {{item.pickupReady ? 'result-store--available' : ''}}">
+      <view wx:for="{{liveResultRestricted ? [] : result.results}}" wx:key="storeNumber" class="result-store ui-stagger-item {{index > 0 ? 'ui-stagger-' + (index < 5 ? index : 5) : ''}}">
         <view class="result-store-heading">
           <view class="result-store-name">
             <text class="result-store-title">{{i18n.t(ui,(item.storeName))}}</text>
-            <text class="result-store-city"> {{i18n.t(ui,(item.city))}}</text>
+            <text wx:if="{{item.city}}" class="result-store-city"> {{i18n.t(ui,(item.city))}}</text>
           </view>
           <view wx:if="{{item.pickupReady && !resultIsCache && !resultTargetDifferent && !queryFailureMessage && !querying && !networkOffline}}" class="pill pill-ok"><view class="ui-live-dot" aria-hidden="true" />{{i18n.t(ui,(item.statusLabel))}}</view>
-          <view wx:else class="pill pill-dot pill-{{item.observationState === 'fresh' && item.status === 'unavailable' ? 'muted' : item.statusCls}}">{{i18n.t(ui,(item.statusLabel))}}</view>
+          <view wx:else class="pill pill-dot pill-{{item.pickupReady || (item.observationState === 'fresh' && item.status === 'unavailable') ? 'muted' : item.statusCls}}">{{i18n.t(ui,(item.statusLabel))}}</view>
         </view>
         <view class="result-store-quote" wx:if="{{item.quote && item.observationState === 'fresh' && (item.pickupReady || evidenceExpanded)}}">{{i18n.t(ui,(item.quote))}}</view>
         <view class="result-store-meta">
           {{i18n.m(ui,'观测 {0}',[(item.observedText)])}}
           <text wx:if="{{evidenceExpanded && item.sinceText}}"> {{i18n.m(ui,'· 距本轮首次记录 {0}',[(item.sinceText)])}}</text>
-          <text wx:if="{{item.status === 'unknown' && item.reason}}"> {{i18n.m(ui,'· {0}',[(item.reason)])}}</text>
         </view>
         <view wx:if="{{item.observationNote}}" class="result-store-meta">{{i18n.t(ui,(item.observationNote))}}</view>
         <view wx:if="{{item.lastKnownText}}" class="result-store-meta">{{i18n.t(ui,(item.lastKnownText))}}</view>
-        <view wx:if="{{item.freshnessText && (evidenceExpanded || item.observationState !== 'fresh')}}" class="result-store-meta {{item.observationState === 'fresh' ? '' : 'stale-note'}}">{{i18n.t(ui,(item.freshnessText))}}</view>
+        <view wx:if="{{!result.results[0].sharedFreshness && item.freshnessText && (evidenceExpanded || item.observationState !== 'fresh')}}" class="result-store-meta {{item.observationState === 'fresh' ? '' : 'stale-note'}}">{{i18n.t(ui,(item.freshnessText))}}</view>
         <view wx:if="{{evidenceExpanded && item.events.length}}" class="row wrap mt">
           <text wx:for="{{item.events}}" wx:for-item="ev" wx:key="type" class="pill pill-{{ev.cls}}">{{i18n.t(ui,(ev.label))}}</text>
         </view>
@@ -203,7 +209,7 @@
         </view>
         <view wx:if="{{alternativePreparedNotice}}" class="small text-2 mt" aria-role="status">{{i18n.t(ui,(alternativePreparedNotice))}}</view>
       </view>
-      <view class="btn-row result-actions">
+      <view wx:if="{{!nextAction || nextAction.action !== 'retry'}}" class="btn-row result-actions">
         <button wx:if="{{resultSupportsFollow && (!nextAction || nextAction.action === 'guide')}}" class="btn" hover-class="ui-control-pressed" disabled="{{sheetVisible || querying || signing}}" bindtap="onAddFollow">{{i18n.t(ui,'加入关注')}}</button>
         <button class="btn {{querying || signing ? 'disabled' : ''}}" hover-class="ui-control-pressed" disabled="{{querying || signing || !accountReady || sheetVisible}}" bindtap="onRequery" aria-label="{{i18n.t(ui,'重新查询此结果的配置与门店')}}">{{i18n.t(ui,(querying ? '查询中…' : '重新查询'))}}</button>
       </view>

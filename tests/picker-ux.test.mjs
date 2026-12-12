@@ -42,6 +42,95 @@ function picker(value = null, options = {}) {
 const tapStore = (picker, storeNumber) => picker.onStoreTap({ currentTarget: { dataset: { store: storeNumber } } });
 const search = (picker, value) => picker.onSearchInput({ detail: { value } });
 
+test('opening a saved nondefault family resolves once and tapping its current category preserves the exact SKU', () => {
+  const saved = products.products.find(p => p.model === 'iPhone 17' && p.attributes.capacity === '512GB');
+  const { instance: p, c, updates } = picker({ partNumber: saved.partNumber, storeNumbers: ['R577'] });
+  const resolve = p.updateFilters.bind(p);
+  let resolutions = 0;
+  p.updateFilters = options => { resolutions++; resolve(options); };
+  p.onCatalog(c);
+  assert.equal(resolutions, 1);
+  assert.equal(p.data.product.partNumber, saved.partNumber);
+  updates.length = 0;
+  p.onCategoryTap({ currentTarget: { dataset: { index: p.data.categoryIndex } } });
+  assert.equal(updates.length, 0);
+  assert.equal(p.data.product.partNumber, saved.partNumber);
+  assert.deepEqual(plain(p.getSelection().storeNumbers), ['R577']);
+});
+
+test('store selection sends only the changed checkmarks and keeps the active search and city in sync', () => {
+  const { instance: p, updates } = picker();
+  p.selectCity(p.catalogCities.findIndex(c => c.city === '广州'));
+  search(p, '广州');
+  for (const on of [true, false]) {
+    updates.length = 0;
+    tapStore(p, 'R577');
+    assert.equal(updates.length, 1);
+    assert.equal(p.data.searchKeyword, '广州');
+    for (const key of ['cityStores', 'searchResults']) {
+      const index = p.data[key].findIndex(row => row.storeNumber === 'R577');
+      assert.equal(p.data[key][index].on, on);
+      assert.equal(updates[0][`${key}[${index}].on`], on);
+      assert.equal(updates[0][key], undefined);
+    }
+  }
+});
+
+function partialStorePicker() {
+  const full = catalog();
+  const partial = { ...full, cities: full.cities.map(c => ({ ...c, stores: c.stores.filter(s => s.storeNumber !== 'R639') })) };
+  const product = products.products.find(p => p.model === 'iPhone 17' && p.attributes.capacity === '512GB');
+  const value = { partNumber: product.partNumber, storeNumbers: ['R577', 'R639'] };
+  return { ...picker(value, { catalog: partial }), full, partial, value };
+}
+
+test('an incomplete store catalog keeps the original scope through refreshes and SKU-only edits', () => {
+  const { instance: p, partial, full, value } = partialStorePicker();
+  assert.deepEqual(plain(p.data.selectedStores.map(s => s.storeNumber)), ['R577']);
+  assert.match(p.data.selectionNote, /门店/);
+  assert.deepEqual(p.lastEvent.detail.storeNumbers, value.storeNumbers, 'saving early cannot narrow the target');
+  search(p, '广州');
+  p.onCapacityTap({ currentTarget: { dataset: { index: p.data.capacities.indexOf('256GB') } } });
+  const edited = p.data.product.partNumber;
+  assert.notEqual(edited, value.partNumber);
+  assert.match(p.data.selectionNote, /门店/);
+  p.onCatalog(partial);
+  assert.match(p.data.selectionNote, /门店/);
+  p.onCatalog(full);
+  assert.equal(p.data.product.partNumber, edited);
+  assert.equal(p.data.selectionNote, '');
+  assert.deepEqual(plain(p.data.selectedStores.map(s => s.storeNumber)), value.storeNumbers);
+  assert.deepEqual(p.lastEvent.detail.storeNumbers, value.storeNumbers);
+  assert.ok(p.data.searchResults.find(s => s.storeNumber === 'R639').on);
+});
+
+test('an incomplete store selection survives rejected taps, and a new external selection supersedes it', () => {
+  const { instance: p, full, value } = partialStorePicker();
+  p.data.maxStores = 1;
+  tapStore(p, 'R320');
+  assert.deepEqual(plain(p.getSelection().storeNumbers), value.storeNumbers);
+  p.onValue({ partNumber: value.partNumber, storeNumbers: ['R320'] });
+  p.onCatalog(full);
+  assert.deepEqual(plain(p.getSelection().storeNumbers), ['R320']);
+  assert.equal(p.data.selectionNote, '');
+});
+
+test('a delayed store catalog cannot override a manual addition, removal or single-store city selection', () => {
+  for (const [edit, expected] of [
+    [p => tapStore(p, 'R320'), ['R577', 'R320']],
+    [p => tapStore(p, 'R577'), []],
+    [p => p.onCityChange({ detail: { value: p.catalogCities.findIndex(c => c.city === '合肥') } }), ['R577', 'R765']],
+  ]) {
+    const { instance: p, full } = partialStorePicker();
+    edit(p);
+    assert.deepEqual(plain(p.getSelection().storeNumbers), expected);
+    assert.equal(p.data.selectionNote, '');
+    p.onCatalog(full);
+    assert.deepEqual(plain(p.getSelection().storeNumbers), expected);
+    assert.deepEqual(plain(p.data.selectedStores.map(s => s.storeNumber)), expected);
+  }
+});
+
 test('storage uses numeric units across GB and TB rather than SKU or lexical order', () => {
   assert.deepEqual(['1TB', '256GB', '2TB', '512GB'].sort(compareCapacities), ['256GB', '512GB', '1TB', '2TB']);
   assert.deepEqual(['标准配置', '2 TB', '64GB', '1.5TB', '1024 GB', '512gb'].sort(compareCapacities), ['64GB', '512gb', '1024 GB', '1.5TB', '2 TB', '标准配置']);

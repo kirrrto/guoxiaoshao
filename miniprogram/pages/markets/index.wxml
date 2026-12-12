@@ -49,12 +49,16 @@
         <picker disabled="{{stores.length <= 1}}" mode="selector" range="{{stores}}" range-key="location" value="{{storeIndex}}" data-field="store" bindchange="onChoice" aria-label="{{c.store + ' ' + store.location}}">
           <view class="market-field {{areas.length > 1 ? '' : 'market-store'}}"><text class="market-label">{{c.store}}</text><view class="market-field-value"><text>{{store.location}}</text><view wx:if="{{stores.length > 1}}" class="ui-chevron ui-chevron--down" aria-hidden="true" /></view></view>
         </picker>
-        <view wx:if="{{enabled || pending}}" class="market-actions">
-          <text wx:if="{{launchNotice}}" class="market-meta">{{launchNotice}}</text>
+        <view wx:if="{{enabled || pending || (accountReady && watchLoaded && !targetWatch && showWatch)}}" class="market-actions">
+          <text wx:if="{{launchNotice && (enabled || pending)}}" class="market-meta">{{launchNotice}}</text>
           <text wx:elif="{{accountReady && enabled}}" class="market-meta" aria-live="polite">{{costText}}</text>
-          <button wx:if="{{(!launchNotice || pending) && !signinPrimary}}" class="btn btn-primary btn-block" disabled="{{!canQuery || networkOffline}}" loading="{{busyHere}}" hover-class="btn-primary-pressed" bindtap="onQuery">{{queryLabel}}</button>
-          <button wx:if="{{showSignin}}" class="btn btn-block {{signinPrimary ? 'btn-primary' : ''}}" disabled="{{signing || busyHere || networkOffline}}" loading="{{signing}}" bindtap="onSignin">{{c.signin}}</button>
-          <text wx:if="{{signinMessage}}" class="market-meta" aria-live="polite">{{signinMessage}}</text>
+          <view class="market-action-row">
+            <button wx:if="{{(enabled || pending) && (!launchNotice || pending) && !signinPrimary}}" class="btn btn-primary market-query-button" disabled="{{!canQuery || networkOffline}}" loading="{{busyHere}}" hover-class="btn-primary-pressed" bindtap="onQuery">{{queryLabel}}</button>
+            <button wx:if="{{accountReady && watchLoaded && !targetWatch && showWatch}}" class="btn market-watch-button {{!enabled && !pending ? 'btn-primary' : ''}}" disabled="{{!watchEnabled || networkOffline}}" loading="{{watchBusy}}"
+              hover-class="{{!enabled && !pending ? 'btn-primary-pressed' : 'ui-control-pressed'}}" bindtap="onWatch">{{watchLabel}}</button>
+          </view>
+          <button wx:if="{{(enabled || pending) && showSignin}}" class="btn btn-block {{signinPrimary ? 'btn-primary' : ''}}" disabled="{{signing || busyHere || networkOffline}}" loading="{{signing}}" bindtap="onSignin">{{c.signin}}</button>
+          <text wx:if="{{(enabled || pending) && signinMessage}}" class="market-meta" aria-live="polite">{{signinMessage}}</text>
         </view>
         <view wx:elif="{{queryPassRequired && !networkOffline}}" class="market-actions">
           <text class="market-meta">{{c.passOnly}}</text>
@@ -63,8 +67,6 @@
         <view wx:if="{{accountError}}" class="market-retry"><text>{{c.accountError}}</text><button class="ui-action" bindtap="onPullDownRefresh">{{c.retry}}</button></view>
         <view wx:elif="{{!accountReady}}" class="small muted mt" aria-role="status">{{c.accountLoading}}</view>
         <block wx:if="{{accountReady && watchLoaded}}">
-          <button wx:if="{{!targetWatch && showWatch}}" class="btn btn-block mt {{!enabled && !pending ? 'btn-primary' : ''}}" disabled="{{!watchEnabled || networkOffline}}" loading="{{watchBusy}}"
-            hover-class="{{!enabled && !pending ? 'btn-primary-pressed' : 'ui-control-pressed'}}" bindtap="onWatch">{{watchLabel}}</button>
           <view wx:if="{{watchService}}" class="market-meta mt" aria-live="polite">{{watchService}}</view>
           <button wx:if="{{membershipLink}}" class="ui-action mt" bindtap="onViewMembership">{{w.memberAction}}</button>
           <view wx:if="{{targetWatch}}" class="market-meta mt">{{w.notifyLanguage}} · {{targetLanguage}}</view>
@@ -92,7 +94,7 @@
         </block>
         <view wx:if="{{queryError}}" class="market-issue">{{queryError}}</view>
         <view wx:if="{{receipt}}" class="ui-reveal">
-          <view class="market-result-status {{receipt.tone === 'ok' ? 'market-result-status--ok' : ''}}"><view wx:if="{{receipt.tone === 'ok' && enabled && !networkOffline}}" class="ui-live-dot" aria-hidden="true" /><text>{{receipt.status}}</text></view>
+          <view class="market-result-status {{receipt.previous ? 'market-result-status--previous' : ''}} {{receipt.tone === 'ok' ? 'market-result-status--ok' : ''}}"><view wx:if="{{receipt.tone === 'ok' && enabled && !networkOffline}}" class="ui-live-dot" aria-hidden="true" /><text>{{receipt.status}}</text></view>
           <view class="market-product-line ui-stagger-item">
             <block wx:if="{{product.imageDisplayUrl}}">
               <view wx:for="{{[receipt.time + '|' + (product.partNumber || product.id)]}}" wx:for-item="enterKey" wx:for-index="enterIdx" wx:key="*this" class="product-tile market-product-tile ui-product-enter">
@@ -114,7 +116,8 @@
               <image src="{{item.imageDisplayUrl}}" mode="aspectFit" aria-hidden="true" data-src="{{item.imageDisplayUrl}}" binderror="onProductImageError" />
             </view>
             <view class="market-watch-copy"><text class="market-watch-title">{{item.product}}</text><text class="market-meta">{{item.name}} · {{item.stores}}</text></view>
-            <view class="ui-chevron" aria-hidden="true" />
+            <view wx:if="{{item.selected}}" class="ui-check" aria-hidden="true" />
+            <view wx:else class="ui-chevron" aria-hidden="true" />
           </button>
           <text class="market-meta">{{item.status}}</text>
           <view class="market-watch-actions">

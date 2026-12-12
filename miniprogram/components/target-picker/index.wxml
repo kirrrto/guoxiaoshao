@@ -3,7 +3,6 @@
   <view class="picker-current-summary" aria-live="polite"><view class="bold">{{i18n.t(ui,(product ? product.selectionTitle : '请选择商品配置'))}}</view><view class="small muted">{{i18n.m(ui,'已选 {0} 家门店 · 当前最多 {1} 家',[(selectedStores.length),(maxStores)])}}</view></view>
   <view class="picker-section-heading"><image class="ui-icon" src="/images/ui/device.png" mode="aspectFit" aria-hidden="true" /><text>{{i18n.t(ui,'选商品')}}</text></view>
   <block wx:if="{{categories.length}}">
-  <view class="section-label">{{i18n.t(ui,'产品类别')}}</view>
   <view class="chips category-chips"><view wx:for="{{categories}}" wx:key="key" class="chip {{index === categoryIndex ? 'on' : ''}}" data-index="{{index}}" hover-class="{{disabled ? 'none' : 'is-pressed'}}" hover-stay-time="60" bindtap="onCategoryTap" aria-role="button" aria-disabled="{{disabled}}" aria-label="{{i18n.t(ui,(item.name + (index === categoryIndex ? '，已选' : '')))}}">{{i18n.t(ui,(item.name))}}</view></view>
   <view wx:if="{{families.length === 1}}" class="field field-summary"><text class="label">{{i18n.t(ui,'系列')}}</text><text class="value">{{i18n.t(ui,(families[0].name))}}</text></view>
   <picker disabled="{{disabled}}" wx:else mode="selector" range="{{i18n.options(ui,(familyNames),'')}}" value="{{familyIndex}}" bindchange="onFamilyChange"><view class="field"><text class="label">{{i18n.t(ui,'系列')}}</text><text class="value">{{i18n.t(ui,(families[familyIndex].name || '请选择'))}}</text><view class="picker-chevron" aria-hidden="true"></view></view></picker>

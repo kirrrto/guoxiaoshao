@@ -261,7 +261,17 @@ try {
     }));
     metrics.calendarLayoutErrors.push(...await page.evaluate(expectedLaunchPoster => {
       const errors = [], entry = document.querySelector('.query-guide-entry'), selection = document.querySelector('.selection-card');
-      if (entry && selection && selection.getBoundingClientRect().bottom > entry.getBoundingClientRect().top + 1) errors.push('Query selection and actions must precede the buying guide');
+      if (entry && selection) {
+        const editor = document.querySelector('.query-workspace--editing .query-editor-slot');
+        const card = (editor || selection).getBoundingClientRect(), guide = entry.getBoundingClientRect();
+        if (innerWidth >= 900 && selection.closest('.query-workspace--setup')) {
+          const support = entry.closest('.query-support')?.getBoundingClientRect();
+          if (card.width <= 0 || !support || support.left < card.right || Math.abs(support.top - card.top) > 1 ||
+              guide.left < support.left - 1 || guide.right > support.right + 1 || guide.right > innerWidth + 1) {
+            errors.push('Desktop setup must align the guide column to the right of selection');
+          }
+        } else if (card.bottom > guide.top + 1) errors.push('Query selection and actions must precede the buying guide');
+      }
       for (const button of document.querySelectorAll('.selection-summary-change, .history-edit')) {
         const label = button.querySelector('.ui-action-label'), chevron = button.querySelector('.ui-chevron');
         if (label) {

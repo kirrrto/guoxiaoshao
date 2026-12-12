@@ -1,7 +1,7 @@
 <wxs module="i18n" src="../../i18n/render.wxs" />
 <page-meta page-style="color-scheme:{{_themeMode || 'light'}};" />
 <view class="page guide-page">
-  <view class="page-heading brand-page-heading"><image class="page-mark brand-page-logo" src="/images/brand/logo-mint-144.png" mode="aspectFit" aria-hidden="true" /><view class="page-title">{{i18n.t(ui,'选购与取货攻略')}}</view></view>
+  <view class="page-heading brand-page-heading"><image class="page-mark page-mark-glyph" src="/images/brand/whistle-green.png" mode="aspectFit" aria-hidden="true" /><view class="page-title">{{i18n.t(ui,'选购与取货攻略')}}</view></view>
 
   <view wx:if="{{targetSummary}}" class="card guide-target"><view class="card-title guide-section-title">{{i18n.t(ui,(targetSummary.title))}}</view><view class="small text-2">{{i18n.t(ui,(targetSummary.stores))}}</view></view>
   <view wx:if="{{focusedFaq}}" class="card guide-focused-help">
@@ -18,9 +18,8 @@
 
   <!-- 选购四步：步骤条与内容同在一个托盘，切换不离开当前位置。 -->
   <view class="card guide-steps">
-    <view class="card-title guide-section-title guide-steps-heading">{{i18n.t(ui,'选购攻略')}}</view>
     <view class="guide-stepper" aria-label="{{i18n.t(ui,'选购阶段')}}">
-      <button wx:for="{{stages}}" wx:key="id" class="guide-stepper-item {{stageId === item.id ? 'guide-stepper-item--on' : ''}}" hover-class="guide-stepper-pressed" aria-pressed="{{stageId === item.id}}" data-id="{{item.id}}" bindtap="onSelectStage"><text class="guide-stepper-dot">{{i18n.t(ui,(index + 1))}}</text><text class="guide-stepper-label">{{i18n.t(ui,(item.label))}}</text></button>
+      <button wx:for="{{stages}}" wx:key="id" class="guide-stepper-item {{stageId === item.id ? 'guide-stepper-item--on' : ''}}" hover-class="guide-stepper-pressed" aria-pressed="{{stageId === item.id}}" data-id="{{item.id}}" bindtap="onSelectStage"><text class="guide-stepper-label">{{i18n.t(ui,(item.label))}}</text></button>
     </view>
     <view class="guide-stage-copy"><view class="guide-stage-title">{{i18n.t(ui,(stage.title))}}</view><view wx:if="{{stage.scopeNote}}" class="guide-step-text">{{i18n.t(ui,(stage.scopeNote))}}</view></view>
     <view wx:for="{{stage.steps}}" wx:key="title" class="guide-step"><view class="guide-step-number">{{i18n.t(ui,(index + 1))}}</view><view class="guide-step-copy"><view class="guide-step-title">{{i18n.t(ui,(item.title))}}</view><view class="guide-step-text">{{i18n.t(ui,(item.text))}}</view></view></view>

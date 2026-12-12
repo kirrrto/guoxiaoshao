@@ -113,7 +113,11 @@ function presentFollow(follow, boot, catalog, collector, now = Date.now()) {
     else if (!collector || collector.state !== 'running' || collector.observationStale) monitoringText = '关注已保存，后台检测情况可在「状态详情」查看';
   }
   const product = catalog && catalog.productByPart && catalog.productByPart[follow.partNumber];
-  const stores = (follow.stores || []).map(s => ({ ...s, storeName: storeLabel(s.storeNumber, s.storeName), storeLabel: storeLabelWithCity(s.storeNumber, s.storeName, s.city), ...fmt.stockObservation(s, now, { restricted: follow.latestRestricted }),
+  const stores = (Array.isArray(follow.stores) ? follow.stores : [])
+    .filter(s => s && (s.storeNumber || Number.isFinite(Date.parse(s.observedAt))))
+    // Older records can lack a store ID. Retain their time as history only.
+    .map(s => s.storeNumber ? s : { ...s, isStale: true, storeName: s.storeName || '门店待确认' })
+    .map(s => ({ ...s, storeName: storeLabel(s.storeNumber, s.storeName), storeLabel: storeLabelWithCity(s.storeNumber, s.storeName, s.city), ...fmt.stockObservation(s, now, { restricted: follow.latestRestricted }),
     ...(s.limitPaused ? { statusLabel: follow.limitPaused ? '配置超出套餐名额' : '超出套餐门店上限', statusCls: 'muted',
       freshnessText: follow.limitPaused ? '配置和门店已保留，恢复配置名额后继续检测。' : '门店已保留，当前暂停检测；月卡支持 4 家门店，年卡支持 5 家。' } : {}) })).map(store => {
     const observed = Date.parse(store.observedAt);
@@ -200,6 +204,34 @@ function presentFollow(follow, boot, catalog, collector, now = Date.now()) {
     detailsExpanded: follow.detailsExpanded === true,
     stores,
   };
+}
+
+// Dotted paths cannot delete a field. Replace the row when its shape or
+// targets change. Normal clock ticks only need to send changed time labels.
+function lostField(previous, next) {
+  return Object.keys(previous).some(key => !Object.prototype.hasOwnProperty.call(next, key));
+}
+
+function updatePresentedFollow(patch, index, previous, next) {
+  const path = `follows[${index}]`;
+  if (!previous?.observationLabel || previous.followId !== next.followId || previous.partNumber !== next.partNumber
+    || !Array.isArray(previous.stores) || previous.stores.length !== next.stores.length
+    || next.stores.some((store, i) => !previous.stores[i] || previous.stores[i].storeNumber !== store.storeNumber)
+    || lostField(previous, next)) {
+    patch[path] = next;
+    return;
+  }
+  for (const key of Object.keys(next)) {
+    if (key !== 'stores' && previous[key] !== next[key]) patch[`${path}.${key}`] = next[key];
+  }
+  next.stores.forEach((store, position) => {
+    const saved = previous.stores[position];
+    if (lostField(saved, store) || Object.keys(store).some(key => key !== 'checkText' && store[key] !== saved[key])) {
+      patch[`${path}.stores[${position}]`] = store;
+    } else if (store.checkText !== saved.checkText) {
+      patch[`${path}.stores[${position}].checkText`] = store.checkText;
+    }
+  });
 }
 
 function selectedFollowId(follows, preferred) {
@@ -862,7 +894,12 @@ Page(require('../../utils/language').page('follow', {
   refreshFollowPresentation() {
     if (this.pageRetired) return;
     const now = this.pageNow();
-    if (this.data.follows.length) this.setData({ follows: this.data.follows.map(f => presentFollow(f, this.data.boot || {}, this.catalog, this.data.collector, now)) });
+    const patch = {};
+    this.data.follows.forEach((row, index) => {
+      const next = presentFollow(row, this.data.boot || {}, this.catalog, this.data.collector, now);
+      updatePresentedFollow(patch, index, row, next);
+    });
+    if (Object.keys(patch).length) this.setData(patch);
     this.refreshReadiness();
   },
 
@@ -889,8 +926,14 @@ Page(require('../../utils/language').page('follow', {
     const awaiting = monitored.filter(store => store.observationState === 'missing').length;
     const stockOverview = delayed ? { label: '库存更新有延迟', tone: 'warn', detail: `${delayed} 项门店结果待更新，已保留上次结果。` }
       : awaiting ? { label: '等待首次检查', tone: 'muted', detail: '关注已保存，无需重复添加。' } : null;
-    this.setData({ readiness, stockOverview, readinessTaskDetail: readinessTaskDetail(readiness), creditBoostTip: tip,
-      primaryTopUp: !(readiness.ready && Number(this.data.subscription.credits) > 3) || Boolean(readiness.code === 'low_credit' && this.data.subscription.soldoutChosen && !consent.soldoutBlocked) });
+    const primaryTopUp = !(readiness.ready && Number(this.data.subscription.credits) > 3)
+      || Boolean(readiness.code === 'low_credit' && this.data.subscription.soldoutChosen && !consent.soldoutBlocked);
+    const detail = readinessTaskDetail(readiness);
+    if (this.data.primaryTopUp !== primaryTopUp || this.data.creditBoostTip !== tip || this.data.readinessTaskDetail !== detail
+      || JSON.stringify(this.data.readiness) !== JSON.stringify(readiness)
+      || JSON.stringify(this.data.stockOverview) !== JSON.stringify(stockOverview)) {
+      this.setData({ readiness, stockOverview, readinessTaskDetail: detail, creditBoostTip: tip, primaryTopUp });
+    }
     this.refreshActivation();
   },
 
@@ -911,7 +954,8 @@ Page(require('../../utils/language').page('follow', {
     const activation = activationStatus({ member: true, context: this.activationContext, contextStatus: restored.status,
       follows: this.data.follows, followsLoaded: this.data.followsLoaded, readiness: this.data.readiness });
     // Completed setup yields to the task list; keep unfinished target recovery visible.
-    this.setData({ activation: activation && activation.action !== 'tasks' ? activation : null });
+    const visibleActivation = activation && activation.action !== 'tasks' ? activation : null;
+    if (JSON.stringify(visibleActivation) !== JSON.stringify(this.data.activation)) this.setData({ activation: visibleActivation });
     if (this.visible && this.data.activation && this.activationEventKey !== this.data.activation.title) {
       this.activationEventKey = this.data.activation.title;
       conversion.track('activation_viewed', { entryPoint: 'follow', resultState: this.data.readiness.code });
@@ -1045,7 +1089,7 @@ Page(require('../../utils/language').page('follow', {
     if (this.data.saving || this.data.followBusyId) return;
     const follow = this.data.follows.find(f => f.followId === e.currentTarget.dataset.id);
     if (!follow) return;
-    this.openEditor({ followId: follow.followId, pickerValue: { partNumber: follow.partNumber, storeNumbers: follow.stores.map(s => s.storeNumber) }, isNew: false });
+    this.openEditor({ followId: follow.followId, pickerValue: { partNumber: follow.partNumber, storeNumbers: follow.stores.map(s => s.storeNumber).filter(Boolean) }, isNew: false });
   },
 
   onCancelEdit() {
@@ -1253,7 +1297,7 @@ Page(require('../../utils/language').page('follow', {
     if (!follow || !follow.stores.length) return;
     if (isRetiredFollow(follow)) return toast('老款已下架，请改选新款');
     const app = getApp();
-    const target = { partNumber: follow.partNumber, storeNumbers: follow.stores.filter(store => !store.limitPaused).map(store => store.storeNumber), source: 'follow' };
+    const target = { partNumber: follow.partNumber, storeNumbers: follow.stores.filter(store => store.storeNumber && !store.limitPaused).map(store => store.storeNumber), source: 'follow' };
     if (!target.storeNumbers.length) return this.showMemberModal();
     const previousTarget = app.globalData.pendingSharedTarget;
     app.globalData.pendingSharedTarget = target;

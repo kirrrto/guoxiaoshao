@@ -50,11 +50,19 @@ function registrationOpen(list, site) {
   return Boolean(site && (list?.watchRegistrationOpen ?? (site.enabled || site.monitorEnabled)) === true);
 }
 
-function watchView(page, site, ready, eligiblePlan) {
-  const lang = page.lang || 'zh-CN', w = WORDS[lang], list = ready && page.watchList;
-  const member = eligiblePlan && list?.canWatch !== false;
-  const boot = ready && page.boot, notify = boot && boot.notifications || {};
-  const rows = (list && list.follows || []).filter(f => f && f.status !== 'removed').map(f => {
+// A query, a quota update and a timer can all repaint the same list. Only
+// reuse row layout while its account, catalog and selection still match.
+// Account access and credit checks still run on every paint.
+function watchRows(page, list, member, lang, w) {
+  if (!list) {
+    page.paintedWatches = null;
+    return [];
+  }
+  const inputs = [list, page.sites, page.owner, member, lang, page.market, page.part, page.store,
+    page.editingWatch, page.failedImages.size];
+  const previous = page.paintedWatches;
+  if (previous && inputs.every((value, i) => value === previous.inputs[i])) return previous.rows;
+  const rows = list.follows.filter(f => f && f.status !== 'removed').map(f => {
     const home = (page.sites || []).find(s => s.code === f.market);
     const choices = home && page.optionsFor(home, lang);
     const p = choices && choices.byId.get(f.partNumber);
@@ -68,7 +76,7 @@ function watchView(page, site, ready, eligiblePlan) {
     const editing = list.watchEditing === true && page.editingWatch === f.followId;
     const canResume = Boolean(member && p?.monitorSupported && registrationOpen(list, home));
     const additionalStores = editing && canResume && !f.limitPaused && stores.length < list.limits?.maxStoresPerFollow
-      ? choices.stores.filter(store => !stores.includes(store.id)).map(store => ({ ...store, location: store.fullLocation || store.location })) : [];
+      ? choices.stores.filter(store => !stores.includes(store.id)).map(store => ({ id: store.id, location: store.fullLocation || store.location })) : [];
     const rowLanguage = f.language === 'en' ? 'en' : 'zh-CN';
     const chineseAlertsOnly = home?.notificationsEnabled && !home.notificationsEnabledEn;
     const canEditLanguage = Boolean(member && home && (rowLanguage === 'en' || !chineseAlertsOnly));
@@ -78,6 +86,15 @@ function watchView(page, site, ready, eligiblePlan) {
       imageDisplayUrl: p && p.imageDisplayUrl || '', status, canResume, pauseTo: (f.savedStatus || f.status) === 'paused' ? 'active' : 'paused',
       selected: f.market === page.market && f.partNumber === page.part && stores.includes(page.store), language: rowLanguage };
   });
+  page.paintedWatches = { inputs, rows };
+  return rows;
+}
+
+function watchView(page, site, ready, eligiblePlan) {
+  const lang = page.lang || 'zh-CN', w = WORDS[lang], list = ready && page.watchList;
+  const member = eligiblePlan && list?.canWatch !== false;
+  const boot = ready && page.boot, notify = boot && boot.notifications || {};
+  const rows = watchRows(page, list, member, lang, w);
   const target = rows.find(row => row.selected), product = page.selectedProduct;
   const canWatch = product?.monitorSupported && registrationOpen(list, site);
   const monitoring = site?.monitorEnabled && list?.monitoring?.[page.market];
@@ -174,7 +191,11 @@ const methods = {
     if (!this.visible || !this.accountReady || !this.isAccount()) return;
     const follow = this.watchList?.follows.find(row => row.followId === e.currentTarget.dataset.id);
     if (!follow || !Array.isArray(follow.storeNumbers) || !follow.storeNumbers.length) return;
-    this.applySelection({ market: follow.market, partNumber: follow.partNumber, storeNumber: follow.storeNumbers[0] });
+    // Returning to a multi-store watch must not discard a valid receipt for
+    // the user's current store or silently change the next charged query.
+    const preferred = this.market === follow.market ? this.store : this.chosenStores.get(follow.market);
+    const storeNumber = follow.storeNumbers.includes(preferred) ? preferred : follow.storeNumbers[0];
+    this.applySelection({ market: follow.market, partNumber: follow.partNumber, storeNumber });
     this.rememberMarket();
     this.paint();
     if (typeof wx.pageScrollTo === 'function') wx.pageScrollTo({ scrollTop: 0, duration: 160 });

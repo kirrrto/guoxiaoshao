@@ -6,7 +6,7 @@ const { bootstrapNow, syncServerClock, observeServerTime, peekFreshBootstrap, ge
 const fmt = require('../../utils/format');
 const { storeLabel, storeLabelWithCity } = require('../../utils/store-label');
 const { localKey } = require('../../utils/local-key');
-const { readSession, writeSession } = require('../../utils/session');
+const { readSession, writeSession, QUERY_SELECTION_KEY: SELECTION_KEY, QUERY_RESULT_KEY: RESULT_KEY } = require('../../utils/session');
 const operation = require('../../utils/operation');
 const { startProgress, stopProgress } = require('../../utils/request-progress');
 const { syncTabBar, switchToTab, releaseTabBar } = require('../../utils/tab-bar');
@@ -23,9 +23,6 @@ const reminderCredits = () => _reminderCredits || (_reminderCredits = require('.
 const alternativesMod = () => _alternatives || (_alternatives = require('../../utils/query-alternatives'));
 const checkoutContextMod = () => _checkoutContext || (_checkoutContext = require('../../utils/checkout-context'));
 const conversionMod = () => _conversion || (_conversion = require('../../utils/conversion-events'));
-
-const SELECTION_KEY = 'gxs_query_selection_v1';
-const RESULT_KEY = 'gxs_query_result_v1';
 
 function targetKey(target) {
   const numbers = Array.isArray(target && target.storeNumbers) ? target.storeNumbers : [];
@@ -70,7 +67,7 @@ function selectionDetails(selection, catalog, maxStores) {
     configuration: hasModelPrefix ? normalizedTitle.slice(model.length).trim() : '',
     imageUrl: product.imageUrl || '', imageDisplayUrl: productThumbnailUrl(product.imageUrl, 'card', product.partNumber), imageAlt: product.imageAlt || product.title || '',
     imageFitClass: productImageFit(product.imageUrl),
-    cityLabel: `${cities.join('、') || '已选'} · ${stores.length} 家门店`,
+    cityLabel: cities.length > 1 ? `${stores.length} 家门店` : `${cities[0] || '已选'} · ${stores.length} 家门店`,
     storeLabel: numbers.length !== stores.length || new Set(numbers).size !== numbers.length
       ? '已保存门店信息发生变化，请修改后查询'
       : stores.map(s => cities.length > 1 ? storeLabelWithCity(s.storeNumber, s.name, s.city) : storeLabel(s.storeNumber, s.name)).join('、'),
@@ -82,19 +79,26 @@ function selectionNeedsReview(selection, valid) {
 }
 
 function presentResults(response, catalog, now = Date.now()) {
-  return (response.results || []).map(r => {
+  const rows = (response.results || []).map(r => {
     const store = catalog && catalog.storeByNumber[r.storeNumber];
+    const storeName = storeLabel(r.storeNumber, r.storeName || (store && store.name));
     const observation = fmt.stockObservation(r, now);
     return {
       ...r,
       reason: r.reason === undefined ? undefined : fmt.reasonCode(r.reason),
-      storeName: storeLabel(r.storeNumber, r.storeName || (store && store.name)),
-      city: store ? store.city : '',
+      storeName,
+      city: store && store.city && !String(storeName).startsWith(store.city) ? store.city : '',
       ...observation,
       pickupReady: r.status === 'available' && observation.observationState === 'fresh',
       events: (r.events || []).map(e => ({ ...e, ...fmt.eventMeta(e.type) })),
     };
   }).sort((a, b) => Number(b.pickupReady) - Number(a.pickupReady));
+  // Group identical warnings without collapsing distinct observation times or states.
+  if (rows.length) {
+    rows[0].sharedFreshness = rows.length > 1 && rows[0].observationState !== 'fresh'
+      && rows.every(row => row.freshnessText === rows[0].freshnessText);
+  }
+  return rows;
 }
 
 function queryNotice(response) {
@@ -573,6 +577,9 @@ Page(require('../../utils/language').page('query', {
     if (this.pageRetired) return;
     this.catalog = catalog;
     if (!this.data.ready) return;
+    // A newer catalog can arrive after restoring a saved SKU from storage.
+    // Rebind the committed target as well as the card, leaving any draft alone.
+    this.selection = savedSelection(this.selection, catalog);
     const patch = this.selectionView(this.selection);
     this.selectionNeedsReview = selectionNeedsReview(this.selection, patch.selectionCanCollapse);
     if (this.data.catalogVersion !== catalog.version) patch.catalogVersion = catalog.version;
@@ -633,7 +640,7 @@ Page(require('../../utils/language').page('query', {
   },
 
   refreshStoreChoices() {
-    if (this.pageRetired) return;
+    if (this.pageRetired || (!this.querySnapshot && !this.data.storeChoices.length && !this.data.alternativeColorChoices.length)) return;
     const account = this.verifiedAccount();
     const choices = this.data.resultIsCache || this.resultAccess().restricted ? [] : availableStoreChoices(this.querySnapshot, this.catalog, account, bootstrapNow(account));
     const accepted = (this.data.acceptedStoreNumbers || []).filter(number => choices.some(item => item.storeNumber === number));
@@ -902,13 +909,14 @@ Page(require('../../utils/language').page('query', {
     finally { this.connectingAccount = false; }
   },
 
-  onPickerChange(e) {
+  onPickerChange(e, closeEditor = false) {
     const selection = e.detail;
     if (targetKey(selection) !== targetKey(this.selection)) this.onSelectionInteraction();
     this.selection = selection;
     const view = this.selectionView(selection);
     this.selectionNeedsReview = selectionNeedsReview(selection, view.selectionCanCollapse);
-    this.setData({ restriction: null, queryFailureMessage: '', restrictionReason: null, sharedSelection: false, ...view });
+    this.setData({ restriction: null, queryFailureMessage: '', restrictionReason: null, sharedSelection: false, ...view,
+      ...(closeEditor ? { sheetVisible: false, draftValue: null, draftDirty: false } : {}) });
     this.resolveSharedTarget();
     this.refreshJourney();
     writeSession(localKey(SELECTION_KEY), { partNumber: selection.partNumber, storeNumbers: selection.storeNumbers });
@@ -945,8 +953,10 @@ Page(require('../../utils/language').page('query', {
 
   onSelectionInteraction() { this.selectionInteractionEpoch = (this.selectionInteractionEpoch || 0) + 1; },
 
-  onEditSelection() {
+  onEditSelection(event) {
+    if (this.pageRetired || this.data.sheetVisible) return;
     this.onSelectionInteraction();
+    this.focusStoresOnOpen = event?.currentTarget?.dataset?.section === 'stores';
     this.draftSelection = null;
     this.draftBaseline = targetKey(this.selection);
     this.setData({
@@ -959,10 +969,26 @@ Page(require('../../utils/language').page('query', {
   onDraftChange(e) {
     if (!this.data.sheetVisible) return;
     this.draftSelection = e.detail;
-    this.setData({
-      draftDirty: this.draftHasChanges(e.detail), draftNeedsProduct: !e.detail.product,
-      draftNeedsStore: !e.detail.storeNumbers.length,
-    });
+    const draftDirty = this.draftHasChanges(e.detail);
+    const draftNeedsProduct = !e.detail.product;
+    const draftNeedsStore = !e.detail.storeNumbers.length;
+    if (draftDirty !== this.data.draftDirty || draftNeedsProduct !== this.data.draftNeedsProduct || draftNeedsStore !== this.data.draftNeedsStore) {
+      this.setData({ draftDirty, draftNeedsProduct, draftNeedsStore });
+    }
+    // The picker emits its initial value after the product and store sections
+    // have mounted. Jump once only, so subsequent taps keep their scroll offset.
+    if (this.focusStoresOnOpen) {
+      this.focusStoresOnOpen = false;
+      if (!draftNeedsProduct) this.revealDraftStores();
+    }
+  },
+
+  revealDraftStores() {
+    const sheet = this.selectComponent?.('#query-config-sheet');
+    const picker = this.selectComponent?.('#query-target-picker');
+    if (!picker || typeof sheet?.revealSection !== 'function') return false;
+    sheet.revealSection(picker, '.picker-store-heading', '.picker-current-summary');
+    return true;
   },
 
   draftHasChanges(selection) {
@@ -988,22 +1014,14 @@ Page(require('../../utils/language').page('query', {
   },
 
   onDoneSelection() {
+    if (!this.data.sheetVisible || this.pageRetired) return;
     const selection = this.readDraftSelection();
     const details = selectionDetails(selection, this.catalog, this.data.boot ? this.data.boot.maxStores || 3 : 3);
-    if (details.summary && !selection.storeNumbers.length) {
-      const sheet = this.selectComponent?.('#query-config-sheet');
-      const picker = this.selectComponent?.('#query-target-picker');
-      if (sheet && picker && typeof sheet.revealSection === 'function') {
-        sheet.revealSection(picker, '.picker-store-heading', '.picker-current-summary');
-        return;
-      }
-    }
-    const patch = this.selectionView(selection);
+    if (details.summary && !selection.storeNumbers.length && this.revealDraftStores()) return;
     if (!details.validScope) return toast('请选择具体配置及有效门店');
-    this.onPickerChange({ detail: selection });
+    this.onPickerChange({ detail: selection }, true);
     this.onSelectionInteraction();
     this.draftSelection = null;
-    this.setData({ ...patch, sheetVisible: false, draftValue: null, draftDirty: false });
     conversionMod().track('target_committed', { partNumber: selection.partNumber, storeNumbers: selection.storeNumbers.slice(), entryPoint: 'query_selection' });
   },
 
@@ -1140,8 +1158,13 @@ Page(require('../../utils/language').page('query', {
       this.querySnapshotPermissionDenied = false;
       this.lastQueryUncertain = false;
       this.alternativeResponse = null;
-      this.setData({ alternativeParts: [], alternativeStores: [], alternativeMatches: [], alternativeRead: false, alternativeError: '', alternativePreparedNotice: '', alternativeQueryNote: '', alternativesExpanded: false, evidenceExpanded: false });
-      this.setData({ result, resultIsCache: false, liveResultRestricted: true, nextAction: null, evidenceCard: null, resultTargetDifferent: resultHasDifferentTarget(result, this.selection), ...balancePatch, restriction: queryNotice(response), queryFailureMessage: '', acceptedStoreNumbers: [], alternativeNotice: '' });
+      this.setData({
+        result, resultIsCache: false, liveResultRestricted: true, nextAction: null, evidenceCard: null,
+        resultTargetDifferent: resultHasDifferentTarget(result, this.selection), ...balancePatch,
+        restriction: queryNotice(response), queryFailureMessage: '', acceptedStoreNumbers: [], alternativeNotice: '',
+        alternativeParts: [], alternativeStores: [], alternativeMatches: [], alternativeRead: false, alternativeError: '',
+        alternativePreparedNotice: '', alternativeQueryNote: '', alternativesExpanded: false, evidenceExpanded: false,
+      });
       this.refreshStoreChoices();
       this.refreshJourney();
       this.schedulePickupExpiry(result.results);

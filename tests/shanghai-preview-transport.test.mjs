@@ -463,3 +463,96 @@ test('entry prefetch matches the opened route and preserves default and shared-l
     assert.deepEqual(b.calls.filter(r => r.url.endsWith('/action')).map(r => r.data.action).sort(), actions, path);
   }
 });
+
+test('a public-only API entry does not start WeChat login or touch private session storage', async () => {
+  const rt = runtime(undefined, { realApi: true });
+  rt.wx.getAccountInfoSync = () => ({ miniProgram: { appId: consumerAppid, envVersion: 'release' } });
+  const b = bridge();
+  Object.assign(rt.wx, b.wx);
+  const keys = [];
+  rt.wx.getStorageSync = key => { keys.push(key); };
+  rt.wx.getStorage = options => { keys.push(options.key); options.fail(); };
+  rt.load('app.js');
+  const api = rt.load('utils/api.js');
+  await Promise.all([api.call('catalog.get'), api.call('market.catalog')]);
+  assert.equal(b.count(), 0);
+  assert.deepEqual(keys, []);
+  assert.equal(b.calls.length, 2);
+});
+
+test('private reads share async session hydration while a public catalog can complete independently', async () => {
+  const b = bridge(), reads = [];
+  let sync = 0;
+  b.wx.getStorage = options => reads.push(options);
+  b.wx.getStorageSync = () => { sync++; };
+  const transport = createPreviewTransport(b.wx, origin);
+  const privateReads = ['user.bootstrap', 'follow.list'].map(action => transport.callPreviewAction({ action }, 12000, true));
+  await transport.callPreviewAction({ action: 'catalog.get' }, 12000, true);
+  assert.equal(sync, 0);
+  assert.equal(reads.length, 1);
+  assert.equal(b.calls.length, 1);
+  assert.equal(b.calls[0].header.Authorization, undefined);
+  reads[0].success({ data: { token: 'existing', expiresAt: Date.now() + 900000 } });
+  await Promise.all(privateReads);
+  assert.equal(b.count(), 0);
+  assert.deepEqual(b.calls.slice(1).map(call => call.header.Authorization), ['Bearer existing', 'Bearer existing']);
+});
+
+test('reset during a storage read cannot restore the previous identity or send a retired write', async () => {
+  const b = bridge();
+  let read;
+  b.wx.getStorage = options => { read = options; };
+  const transport = createPreviewTransport(b.wx, origin);
+  const stale = assert.rejects(transport.callPreviewAction({ action: 'quota.signin' }, 35000, false),
+    error => error.code === 'query_account_changed');
+  transport.clearSession();
+  const session = await transport.ensureSession();
+  read.success({ data: { token: 'old', expiresAt: Date.now() + 900000 } });
+  await stale;
+  assert.equal(await transport.ensureSession(), session);
+  assert.equal(b.count(), 1);
+  assert.equal(b.calls.filter(call => call.url.endsWith('/action')).length, 0);
+});
+
+test('lost session storage callback falls back to a single fresh login, ignoring a late cached token', async () => {
+  const rt = runtime(undefined, { realApi: true });
+  const b = bridge();
+  let read;
+  b.wx.getStorage = options => { read = options; };
+  const transport = rt.load('utils/preview-server.js').createPreviewTransport(b.wx, origin);
+  const one = transport.ensureSession(), two = transport.ensureSession();
+  assert.equal([...rt.timers.values()][0].ms, 120);
+  await rt.nextTimer();
+  const [fresh, other] = await Promise.all([one, two]);
+  read.success({ data: { token: 'old', expiresAt: Date.now() + 900000 } });
+  assert.equal(fresh, other);
+  assert.equal(await transport.ensureSession(), fresh);
+  assert.equal(b.count(), 1);
+  assert.equal(rt.timers.size, 0);
+});
+
+test('only a query landing preloads its selection and receipt, and the page reuses both reads', async () => {
+  for (const path of ['pages/mine/index', 'pages/guide/index', 'pages/query/index']) {
+    const rt = runtime(undefined, { realApi: true });
+    rt.wx.getAccountInfoSync = () => ({ miniProgram: { appId: consumerAppid, envVersion: 'release' } });
+    const b = bridge(request => ({ statusCode: 200, data: { ok: true, data: request.data.action === 'catalog.get'
+      ? { unchanged: true } : { identity: { userKey: 'owner' }, quota: { balance: 1 }, membership: {}, limits: {} } } }));
+    Object.assign(rt.wx, b.wx);
+    const reads = [];
+    rt.wx.getStorage = options => { reads.push(options.key); queueMicrotask(options.fail); };
+    rt.load('app.js');
+    rt.app.onLaunch({ path });
+    await new Promise(setImmediate);
+    const queryKeys = () => reads.filter(key => key.startsWith('gxs_query_')).sort();
+    if (path === 'pages/query/index') {
+      const expected = ['gxs_query_result_v1', 'gxs_query_selection_v1'];
+      assert.deepEqual(queryKeys(), expected);
+      const page = rt.instance(path + '.js');
+      await page.onLoad();
+      assert.equal(page.data.ready, true);
+      assert.deepEqual(queryKeys(), expected);
+      page.onUnload();
+    } else assert.deepEqual(queryKeys(), []);
+    assert.equal(b.calls.some(call => call.data.action === 'query.pickup'), false);
+  }
+});

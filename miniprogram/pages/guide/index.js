@@ -62,11 +62,13 @@ Page(require('../../utils/language').page('guide', {
     const stores = catalog && catalog.storeByNumber || {};
     const product = target && Object.prototype.hasOwnProperty.call(products, target.partNumber) ? products[target.partNumber] : null;
     const valid = product && target.storeNumbers.every(number => Object.prototype.hasOwnProperty.call(stores, number));
-    this.setData({ targetSummary: valid ? { title: product.title, stores: target.storeNumbers.map(number => storeLabel(number, stores[number].name)).join('、') } : null });
+    const summary = valid ? { title: product.title, stores: target.storeNumbers.map(number => storeLabel(number, stores[number].name)).join('、') } : null;
+    const current = this.data.targetSummary;
+    if (current?.title !== summary?.title || current?.stores !== summary?.stores) this.setData({ targetSummary: summary });
   },
   onSelectStage(event) {
     const stage = findStage(event.currentTarget.dataset.id, this.data.section);
-    if (stage) this.setData({ stage, stageId: stage.id });
+    if (stage && stage.id !== this.data.stageId) this.setData({ stage, stageId: stage.id });
   },
   onToggleFaq(event) {
     const id = event.currentTarget.dataset.id;

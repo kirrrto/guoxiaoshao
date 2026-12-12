@@ -1,4 +1,9 @@
 module.exports = {
+  '门店待确认': 'Unconfirmed store',
+  '选配与库存查看更顺手': 'Smoother selection and stock checks',
+  '首页可直接改商品或门店，打开选配更快。': 'Change products or stores directly on Home. The picker opens faster.',
+  '小哨突出门店取货状态，其他站点的查询与关注更方便。': 'Pickup status is easier to spot in My Watches. Check stock or follow a selection more easily in Regions.',
+  '「我的」整合账户与签到，展开时再读取提醒记录。': 'Check in next to your account details. Alert history loads when you open it.',
   '其他站点开放监测并获得微信授权后才会提醒。': 'Regional alerts require active monitoring and your WeChat permission.',
   '会员权益与购买规则': 'Membership benefits and purchase terms',
   '页面文案精简': 'Simpler page text',
@@ -10,6 +15,7 @@ module.exports = {
   '首页选配可直接跳到门店，查询次数和签到移到了「我的」顶部。': 'Jump to store selection on the home screen. Credits and check-in are now at the top of Account.',
   '比较其他站点时会记住本次手选的门店，断网后的库存会标为上次结果。': 'Compare regions without reselecting stores. If you go offline, stock is marked as the last known result.',
   '站点选配与提醒恢复': 'Regional selections and reminder recovery',
+  '版本记录 · 2026-12-12': 'Version record · 2026-12-12',
   '版本记录 · 2026-12-10': 'Version record · 2026-12-10',
   '其他站点可以先选商品和门店。网络不稳时会保留已选配置，再次打开也更省流量。': 'Choose regional products and stores while your account loads. Your selection stays on screen during network issues, and reopening the page uses less data.',
   '到期提醒改期后可重新尝试发送，体验微信提醒时次数不足也能直接去签到。': 'Rescheduled reminders get a fresh chance to retry. If a test reminder needs a credit, you can go straight to check-in.',

@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createFixture } from './helpers/fixture.mjs';
 import { isolatedAccountUi } from './helpers/isolated-account-ui.mjs';
+import { runtime as miniRuntime } from './helpers/miniprogram-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../miniprogram');
@@ -32,14 +33,20 @@ function runtime(pageName, handler = async action => action === 'notify.list' ? 
   return { page, calls, bootstrapCalls, messages };
 }
 
-test('account tab reuses secondary results and loads membership records only when opened', async () => {
+test('account tab only fetches visible histories and reuses their results', async () => {
   const rt = runtime('mine');
   await rt.page.onLoad();
   await rt.page.onShow();
   await rt.page.onShow();
+  assert.equal(rt.calls.filter(c => c.action === 'notify.list').length, 0);
+  await rt.page.refresh({ quiet: true, force: true });
+  assert.equal(rt.calls.length, 0);
+  await rt.page.onToggleNotifications();
+  await rt.page.onToggleNotifications();
+  await rt.page.onToggleNotifications();
   assert.equal(rt.calls.filter(c => c.action === 'notify.list').length, 1);
   assert.equal(rt.calls.filter(c => c.action === 'member.status').length, 0);
-  assert.ok(rt.bootstrapCalls.every(options => options.force === false));
+  assert.deepEqual(rt.bootstrapCalls.map(options => options.force), [false, false, false, true]);
   await rt.page.onToggleOrders();
   await rt.page.onToggleOrders();
   await rt.page.onToggleOrders();
@@ -50,10 +57,91 @@ test('account tab reuses secondary results and loads membership records only whe
   assert.equal(rt.bootstrapCalls.at(-1).force, true);
 });
 
+test('a known account change hides cached reminders even if the returning tab cannot refresh', async () => {
+  let userKey = 'consumer:A', offline = false;
+  const rt = miniRuntime(async action => {
+    if (action === 'user.bootstrap') {
+      if (offline) throw Error('timeout');
+      return { ...boot(), identity: { userKey } };
+    }
+    if (action === 'notify.list') return { notifications: [{ id: userKey }] };
+    return {};
+  });
+  const mine = rt.instance('pages/mine/index.js');
+  const store = rt.load('utils/store.js');
+  await mine.onLoad();
+  await mine.onToggleNotifications();
+  assert.equal(mine.data.notifications[0].id, 'consumer:A');
+  await mine.onToggleNotifications();
+  mine.onHide();
+
+  // Another tab confirmed B. Invalidating its cached bootstrap keeps the known owner.
+  userKey = 'consumer:B';
+  await store.refreshBootstrap();
+  store.invalidateBootstrap();
+  assert.equal(store.currentQuotaOwner(), userKey);
+  offline = true;
+  await mine.onShow();
+  await mine.onToggleNotifications();
+  assert.equal(mine.data.notifications.length, 0, 'A’s reminder history must stay inaccessible');
+  assert.equal(rt.calls.filter(c => c.action === 'notify.list').length, 1, 'wait until B is verified on this page');
+
+  offline = false;
+  await mine.refresh({ force: true });
+  if (!mine.data.showNotifications) await mine.onToggleNotifications();
+  assert.equal(mine.data.notifications[0].id, 'consumer:B');
+});
+
+test('an account change during a reminder read rejects the previous response and prevents a stale retry', async () => {
+  let owner = 'consumer:A', release;
+  const rt = miniRuntime(async action => {
+    if (action === 'user.bootstrap') return { ...boot(), identity: { userKey: owner } };
+    if (action === 'notify.list') return new Promise(resolve => { release = resolve; });
+    throw Error(action);
+  });
+  const mine = rt.instance('pages/mine/index.js');
+  await mine.onLoad();
+  const pending = mine.onToggleNotifications();
+  owner = 'consumer:B';
+  await rt.load('utils/store.js').refreshBootstrap();
+  release({ notifications: [{ id: 'old' }], clearBefore: 'old-cursor' });
+  await pending;
+  assert.equal(mine.data.notifications.length, 0);
+  assert.equal(mine.data.notificationsClearBefore, null);
+  assert.equal(mine.data.boot, null);
+  assert.equal(mine.data.ready, false);
+  assert.match(mine.data.loadError, /账户已变化/);
+  await mine.applyNotificationAction({ type: 'delete', id: 'old' });
+  assert.equal(rt.calls.some(c => c.action === 'notify.delete'), false);
+});
+
+test('a forced refresh with reminders collapsed retires an older in-flight list', async () => {
+  let complete, reads = 0;
+  const rt = miniRuntime(async action => {
+    if (action === 'user.bootstrap') return boot();
+    if (action !== 'notify.list') return {};
+    if (++reads === 1) return new Promise(resolve => { complete = resolve; });
+    return { notifications: [{ id: 'fresh' }] };
+  });
+  const mine = rt.instance('pages/mine/index.js');
+  await mine.onLoad();
+  const pending = mine.onToggleNotifications();
+  await mine.onToggleNotifications();
+  await mine.refresh({ quiet: true, force: true });
+  assert.equal(reads, 1, 'refresh should not fetch a collapsed history');
+  complete({ notifications: [{ id: 'old' }] });
+  await pending;
+  assert.equal(mine.data.notificationsLoading, false);
+  await mine.onToggleNotifications();
+  assert.equal(reads, 2, 'reopening must load after the forced refresh');
+  assert.equal(mine.data.notifications[0].id, 'fresh');
+});
+
 test('overlapping account refreshes share the pending request', async () => {
   let finish, started;
   const pendingStarted = new Promise(resolve => { started = resolve; });
   const rt = runtime('mine', () => new Promise(resolve => { finish = resolve; started(); }));
+  rt.page.data.showNotifications = true;
   const a = rt.page.refresh();
   await pendingStarted;
   const b = rt.page.refresh({ quiet: true });
@@ -68,6 +156,7 @@ test('overlapping account refreshes share the pending request', async () => {
 test('failed account records show retryable errors instead of claiming no records', async () => {
   const rt = runtime('mine', async () => { throw Error('timeout'); });
   await rt.page.onLoad();
+  await rt.page.onToggleNotifications();
   await rt.page.onToggleOrders();
   assert.equal(rt.page.data.ready, true);
   assert.match(rt.page.data.notificationsError, /失败/);

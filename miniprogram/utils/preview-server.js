@@ -72,7 +72,8 @@ function domainNotConfiguredError(error) {
 
 function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
   const storageKey = STORAGE_KEY_PREFIX + origin;
-  let session = loadStoredSession(), loggingIn, pinnedCheckout = null;
+  let session = null, loggingIn, pinnedCheckout = null;
+  let restorePending = true;
   let generation = 0, loginRetryAt = 0;
   const loginOrigin = origin === 'http://127.0.0.1:19458' ? 'http://127.0.0.1:19457' : origin;
 
@@ -84,12 +85,31 @@ function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
     );
   }
 
-  function loadStoredSession() {
-    if (!wx || typeof wx.getStorageSync !== 'function') return null;
-    try {
-      const stored = wx.getStorageSync(storageKey);
-      return validSession(stored) ? { token: stored.token, expiresAt: stored.expiresAt } : null;
-    } catch (_) { return null; }
+  async function restoreOrLogin(expected, minTtlMs) {
+    if (restorePending) {
+      restorePending = false;
+      let stored;
+      try {
+        // The storage bridge can stall. Only the first private request waits
+        // for this lookup, and concurrent requests share its eventual login.
+        if (typeof wx.getStorage === 'function') {
+          const result = await nativeCall(callbacks => wx.getStorage({ key: storageKey, ...callbacks }), 120);
+          stored = result.data;
+        } else if (typeof wx.getStorageSync === 'function') {
+          stored = wx.getStorageSync(storageKey);
+        }
+      } catch (_) { /* A cache miss or lost callback falls through to login. */ }
+      assertCurrent(expected);
+      if (validSession(stored, minTtlMs)) {
+        session = { token: stored.token, expiresAt: stored.expiresAt };
+        return session;
+      }
+    }
+    const result = await exchange(expected);
+    assertCurrent(expected);
+    session = result;
+    persistSession(result);
+    return result;
   }
 
   function persistSession(next) {
@@ -107,6 +127,7 @@ function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
   function clearSession() {
     generation++;
     loggingIn = null;
+    restorePending = false;
     pinnedCheckout = null;
     session = null;
     clearStoredSession();
@@ -166,7 +187,9 @@ function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
   }
 
   async function ensureSession({ minTtlMs = 5000, pinForMs = 0 } = {}) {
+    const expected = generation;
     const maybePin = target => {
+      assertCurrent(expected);
       if (pinForMs > 0 && target) pinnedCheckout = { session: target, until: now() + pinForMs };
       return target;
     };
@@ -176,17 +199,12 @@ function createPreviewTransport(wx, origin, now = Date.now, options = {}) {
     if (validSession(session, minTtlMs)) return maybePin(session);
     if (loggingIn) {
       const inflight = await loggingIn;
+      assertCurrent(expected);
       if (validSession(inflight, minTtlMs)) return maybePin(inflight);
     }
     if (now() < loginRetryAt) throw loginLimited();
     if (!loggingIn) {
-      const expected = generation;
-      const pending = exchange(expected).then(result => {
-        assertCurrent(expected);
-        session = result;
-        persistSession(result);
-        return result;
-      });
+      const pending = restoreOrLogin(expected, minTtlMs);
       loggingIn = pending;
       const done = () => { if (loggingIn === pending) loggingIn = null; };
       pending.then(done, done);

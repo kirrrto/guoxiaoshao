@@ -24,6 +24,7 @@ const specSummaryOf = p => {
 };
 const own = (source, key) => Object.prototype.hasOwnProperty.call(source, key);
 const HOT_CITY_NAMES = ['上海', '北京', '深圳', '广州', '杭州', '成都'];
+const STORE_REVIEW_NOTE = '已按当前门店目录更新选择，请核对。';
 Component(require('../../utils/language').component('target-picker', {
   properties: {
     // Pages bind only the catalog version. The indexed catalog is read from the
@@ -71,7 +72,7 @@ Component(require('../../utils/language').component('target-picker', {
         this.sourceCatalog = catalog;
         const current = this.read('product');
         const previousPart = current ? current.partNumber : this.unavailablePartNumber;
-        const previous = this.pendingValue || (previousPart ? { partNumber: previousPart, storeNumbers: this.read('selectedStores').map(s => s.storeNumber) } : this.data.value);
+        const previous = this.pendingValue || (previousPart ? { partNumber: previousPart, storeNumbers: this.selectedStoreNumbers() } : this.data.value);
         // Lookup tables and full candidates stay in the logic layer. setData only
         // carries fields that this component actually renders.
         this.sourceProductByPart = {};
@@ -106,7 +107,9 @@ Component(require('../../utils/language').component('target-picker', {
           this.stage({ categoryIndex: 0, families: [], familyNames: [], familyIndex: 0, models: [], modelIndex: 0,
             memories: [], memoryIndex: 0, capacities: [], capacityIndex: 0, colors: [], colorIndex: 0, candidates: [], productTitles: [], productIndex: 0,
             product: null, selectedStores: [], imageFailed: false, officialConfiguration: null, configurationsExpanded: false, configurationLinkError: '', selectionNote: this.emptyCatalogNote() });
-        } else this.selectCategory(0, true);
+        } else if (!previous || !own(this.productByPart, previous.partNumber)) {
+          this.selectCategory(0, true);
+        }
         if (previous) this.applyValue(previous); else { this.selectCity(0); this.updateSearchResults(); this.emit(); }
         // A newly opened empty form previews the first SKU before the user edits anything.
         if (!this.initialPartNumber && this.read('product')) this.initialPartNumber = this.read('product').partNumber;
@@ -124,10 +127,8 @@ Component(require('../../utils/language').component('target-picker', {
       const p = own(this.productByPart, value.partNumber) ? this.productByPart[value.partNumber] : null;
       let note = '';
       if (p) {
-        this.selectCategory(Math.max(0, this.catalogCategories.findIndex(c => c.key === p.category)), true);
-        const category = this.catalogCategories[this.read('categoryIndex')];
-        this.selectFamily(Math.max(0, category.families.findIndex(f => f.familyKey === p.familyKey)), true);
-        this.updateFilters({ model: modelOf(p), memory: memoryOf(p), capacity: capacityOf(p), color: colorOf(p), partNumber: p.partNumber });
+        const categoryIndex = this.catalogCategories.findIndex(c => c.key === p.category);
+        this.selectCategory(Math.max(0, categoryIndex), true, p);
       } else if (value.partNumber) {
         // Keep this identity across later refreshes: an unavailable saved follow
         // must never turn into the first selectable product without user input.
@@ -141,8 +142,12 @@ Component(require('../../utils/language').component('target-picker', {
       const numbers = unique(Array.isArray(value.storeNumbers) ? value.storeNumbers : []);
       // A plan downgrade must not silently drop the fourth saved store. Keep
       // it visible until the user explicitly removes it before saving.
-      const selectedStores = numbers.map(n => typeof n === 'string' && /^R\d{3}$/.test(n) && own(this.storeByNumber, n) ? this.storeByNumber[n] : null).filter(Boolean).map(s => ({ storeNumber: s.storeNumber, name: s.name, city: s.city, label: storeLabelWithCity(s.storeNumber, s.name, s.city) }));
-      if (selectedStores.length !== numbers.length) note += '已按当前门店目录更新选择，请核对。';
+      const validNumbers = numbers.filter(n => typeof n === 'string' && /^R\d{3}$/.test(n));
+      const selectedStores = validNumbers.map(n => own(this.storeByNumber, n) ? this.storeByNumber[n] : null).filter(Boolean).map(s => ({ storeNumber: s.storeNumber, name: s.name, city: s.city, label: storeLabelWithCity(s.storeNumber, s.name, s.city) }));
+      // A bundled catalog can be older than a saved selection. Keep its exact
+      // scope for both save validation and the next catalog, never a subset.
+      this.pendingStoreNumbers = selectedStores.length < validNumbers.length ? validNumbers : null;
+      if (selectedStores.length !== numbers.length) note += STORE_REVIEW_NOTE;
       if (selectedStores.length > this.data.maxStores) note += `已保留原门店，当前最多 ${this.data.maxStores} 家，请手动移除超出部分后保存。`;
       this.stage({ selectedStores, selectionNote: note });
       this.selectCity(Math.max(0, this.catalogCities.findIndex(c => selectedStores.length && c.city === selectedStores[0].city)));
@@ -150,16 +155,19 @@ Component(require('../../utils/language').component('target-picker', {
       this.emit();
     },
     familyProducts() { const c = this.catalogCategories[this.read('categoryIndex')]; const f = c && c.families[this.read('familyIndex')]; return f ? f.products : []; },
-    selectCategory(index, silent = false) {
+    selectCategory(index, silent = false, restored = null) {
       const c = this.catalogCategories[index]; if (!c) return;
-      const wanted = silent ? null : this.currentAttributes();
+      // Resolve the saved family and SKU before cascading. No intermediate
+      // default product should be computed or announced during restoration.
+      const familyIndex = restored ? Math.max(0, c.families.findIndex(f => f.familyKey === restored.familyKey)) : 0;
+      const wanted = restored ? { model: modelOf(restored), memory: memoryOf(restored), capacity: capacityOf(restored),
+        color: colorOf(restored), partNumber: restored.partNumber } : undefined;
       this.stage({ categoryIndex: index, families: c.families.map(f => ({ familyKey: f.familyKey, name: f.name })), familyNames: c.families.map(f => f.supported ? f.name : `${f.name}（待验证）`) });
-      this.selectFamily(0, true); if (!silent) { this.updateFilters(wanted); this.emit(); }
+      this.selectFamily(familyIndex, silent, wanted);
     },
     currentAttributes() { return { model: this.read('models')[this.read('modelIndex')], memory: (this.read('memories') || [])[this.read('memoryIndex')], capacity: this.read('capacities')[this.read('capacityIndex')], color: this.read('colors')[this.read('colorIndex')], partNumber: (this.read('product') || {}).partNumber }; },
-    selectFamily(index, silent = false) {
-      const wanted = silent ? {} : this.currentAttributes();
-      this.stage({ familyIndex: index, selectionNote: '', configurationsExpanded: false, configurationLinkError: '' });
+    selectFamily(index, silent = false, wanted = silent ? {} : this.currentAttributes()) {
+      this.stage({ familyIndex: index, configurationsExpanded: false, configurationLinkError: '' });
       const category = this.catalogCategories[this.read('categoryIndex')];
       const family = category && category.families[index];
       const official = family && family.officialConfigurations;
@@ -167,8 +175,8 @@ Component(require('../../utils/language').component('target-picker', {
       const chips = official && Array.isArray(official.chips) ? official.chips.filter(chip => chip.chipId && chip.chipName && chip.chip
         && Array.isArray(chip.memoryValues) && chip.memoryValues.length && Array.isArray(chip.storageValues) && chip.storageValues.length) : [];
       const officialUrl = official && typeof official.sourceUrl === 'string' && /^https:\/\/www\.apple\.com\.cn\/shop\/buy-mac\/[a-z0-9-]+$/.test(official.sourceUrl) ? official.sourceUrl : '';
-      const customCount = Object.values(this.sourceProductByPart || {}).filter(product =>
-        product.familyKey === (family && family.familyKey) && product.targetType === 'apple_cto').length;
+      const customCount = chips.length && officialUrl ? Object.values(this.sourceProductByPart).filter(product =>
+        product.familyKey === family.familyKey && product.targetType === 'apple_cto').length : 0;
       this.stage({ officialConfiguration: chips.length && officialUrl ? {
         familyKey: family.familyKey, sourceUrl: officialUrl, customCount,
         supportedCount: family.products.filter(product => product.supported && !product.comingSoon).length,
@@ -240,9 +248,10 @@ Component(require('../../utils/language').component('target-picker', {
       }
       productIndex = Math.max(0, productIndex);
       const chosen = candidates[productIndex];
+      let selectionNote = this.storeReviewNote();
       if (preserveConfiguration && previous.category === 'mac' && chosen && (configurationKeys.some(key => (chosen.attributes || {})[key] !== (previous.attributes || {})[key])
         || (wanted.memory && memoryOf(chosen) !== wanted.memory) || (wanted.capacity && capacityOf(chosen) !== wanted.capacity) || (wanted.color && colorOf(chosen) !== wanted.color))) {
-        this.stage({ selectionNote: '原配置没有此组合，已调整为下方具体配置，请核对后保存。' });
+        selectionNote += '原配置没有此组合，已调整为下方具体配置，请核对后保存。';
       }
       const labels = candidates.map(configurationLabelOf);
       this.currentCandidates = candidates;
@@ -250,20 +259,24 @@ Component(require('../../utils/language').component('target-picker', {
       // action commits it; changing a filter needs no additional confirmation.
       this.stage({ models, modelIndex, memories, memoryIndex, capacities, capacityIndex, colors, colorIndex, candidates: candidates.map(p => ({ partNumber: p.partNumber })),
         productTitles: candidates.map((p, index) => labels.indexOf(labels[index]) !== labels.lastIndexOf(labels[index]) ? `${labels[index]} · ${p.partNumber}` : labels[index]), productIndex,
-        product: candidates[productIndex] ? this.publicProduct(candidates[productIndex]) : null, imageFailed: false });
+        product: chosen ? this.publicProduct(chosen) : null, imageFailed: false, selectionNote });
     },
     publicProduct(p) { return { partNumber: p.partNumber, title: p.title, selectionTitle: selectionTitleOf(p), configurationLabel: configurationLabelOf(p), specSummary: specSummaryOf(p), model: p.model, familyName: p.familyName, category: p.category,
       supported: canMonitor(p), querySupported: canQuery(p), monitorSupported: canMonitor(p), targetType: p.targetType || 'retail',
       comingSoon: p.comingSoon, priceCny: p.priceCny, verificationStatus: p.verificationStatus,
       imageUrl: p.imageUrl || '', imageDisplayUrl: productThumbnailUrl(p.imageUrl, 'card', p.partNumber), imageAlt: p.imageAlt || p.title, attributes: p.attributes || {} }; },
-    onCategoryTap(e) { if (this.isInteractionLocked()) return; confirmTap(); this.batch(() => this.selectCategory(Number(e.currentTarget.dataset.index))); },
+    onCategoryTap(e) {
+      const index = Number(e.currentTarget.dataset.index);
+      if (this.isInteractionLocked() || (this.data.product && index === this.data.categoryIndex)) return;
+      confirmTap();
+      this.batch(() => this.selectCategory(index));
+    },
     onFamilyChange(e) { if (this.isInteractionLocked()) return; this.batch(() => this.selectFamily(Number(e.detail.value))); },
     onModelChange(e) {
       if (this.isInteractionLocked()) return;
       const model = this.data.models[Number(e.detail.value)]; if (!model) return;
       const memory = (this.data.memories || [])[this.data.memoryIndex], capacity = this.data.capacities[this.data.capacityIndex], color = this.data.colors[this.data.colorIndex];
       this.batch(() => {
-        this.stage({ selectionNote: '' });
         this.updateFilters({ model, memory, capacity, color, partNumber: (this.data.product || {}).partNumber });
         this.emit();
       });
@@ -273,7 +286,6 @@ Component(require('../../utils/language').component('target-picker', {
       const memory = (this.data.memories || [])[Number(e.detail.value)]; if (!memory) return;
       const capacity = this.data.capacities[this.data.capacityIndex], color = this.data.colors[this.data.colorIndex];
       this.batch(() => {
-        this.stage({ selectionNote: '' });
         this.updateFilters({ model: this.data.models[this.data.modelIndex], memory, capacity, color, prefer: 'memory', partNumber: (this.data.product || {}).partNumber });
         this.emit();
       });
@@ -284,15 +296,28 @@ Component(require('../../utils/language').component('target-picker', {
       const capacity = this.data.capacities[Number(e.detail.value)]; if (!capacity) return;
       const memory = (this.data.memories || [])[this.data.memoryIndex], color = this.data.colors[this.data.colorIndex];
       this.batch(() => {
-        this.stage({ selectionNote: '' });
         this.updateFilters({ model: this.data.models[this.data.modelIndex], memory, capacity, color, prefer: 'capacity', partNumber: (this.data.product || {}).partNumber });
         this.emit();
       });
     },
     onCapacityTap(e) { if (!this.isInteractionLocked()) confirmTap(); this.onCapacityChange({ detail: { value: e.currentTarget.dataset.index } }); },
-    onColorTap(e) { if (this.isInteractionLocked()) return; confirmTap(); this.batch(() => { this.stage({ selectionNote: '' }); this.updateFilters({ ...this.currentAttributes(), color: this.data.colors[Number(e.currentTarget.dataset.index)] }); this.emit(); }); },
-    onProductChange(e) { if (this.isInteractionLocked()) return; const p = this.currentCandidates[Number(e.detail.value)]; if (!p) return; this.unavailablePartNumber = null; this.setData({ productIndex: Number(e.detail.value), product: this.publicProduct(p), imageFailed: false, selectionNote: '' }); this.emit(); },
+    onColorTap(e) { if (this.isInteractionLocked()) return; confirmTap(); this.batch(() => { this.updateFilters({ ...this.currentAttributes(), color: this.data.colors[Number(e.currentTarget.dataset.index)] }); this.emit(); }); },
+    onProductChange(e) { if (this.isInteractionLocked()) return; const p = this.currentCandidates[Number(e.detail.value)]; if (!p) return; this.unavailablePartNumber = null; this.setData({ productIndex: Number(e.detail.value), product: this.publicProduct(p), imageFailed: false, selectionNote: this.storeReviewNote() }); this.emit(); },
     onImageError() { this.setData({ imageFailed: true }); },
+    selectedStoreNumbers() {
+      return this.pendingStoreNumbers ? this.pendingStoreNumbers.slice() : this.read('selectedStores').map(s => s.storeNumber);
+    },
+    storeReviewNote() { return this.pendingStoreNumbers ? STORE_REVIEW_NOTE : ''; },
+    storeEditPatch(selectedStores) {
+      const patch = { selectedStores };
+      // Only a successful store edit supersedes the pending intent. Browsing,
+      // searching or a rejected tap at the plan limit must not discard it.
+      if (this.pendingStoreNumbers) {
+        this.pendingStoreNumbers = null;
+        patch.selectionNote = this.read('selectionNote').replace(STORE_REVIEW_NOTE, '');
+      }
+      return patch;
+    },
     selectCity(index) {
       const city = this.catalogCities[index]; if (!city) { this.stage({ cityStores: [] }); return; }
       const selected = new Set(this.read('selectedStores').map(s => s.storeNumber));
@@ -306,7 +331,7 @@ Component(require('../../utils/language').component('target-picker', {
       this.batch(() => {
         if (autoAdd) {
           selected.push({ storeNumber: sole.storeNumber, name: sole.name, city: sole.city, label: storeLabelWithCity(sole.storeNumber, sole.name, sole.city) });
-          this.stage({ selectedStores: selected });
+          this.stage(this.storeEditPatch(selected));
         }
         this.selectCity(index);
         if (autoAdd) {
@@ -335,12 +360,20 @@ Component(require('../../utils/language').component('target-picker', {
         selected.push({ storeNumber: store.storeNumber, name: store.name, city: store.city, label: storeLabelWithCity(store.storeNumber, store.name, store.city) });
       }
       confirmTap();
-      this.batch(() => { this.stage({ selectedStores: selected }); this.selectCity(this.data.cityIndex); this.updateSearchResults(); this.emit(); });
+      // A tap changes one checkmark, not the list of matches. Keep both views
+      // synchronized without rerunning the search and resending every row.
+      const patch = this.storeEditPatch(selected);
+      for (const field of ['cityStores', 'searchResults']) {
+        const row = this.data[field].findIndex(item => item.storeNumber === number);
+        if (row >= 0) patch[`${field}[${row}].on`] = index < 0;
+      }
+      this.setData(patch);
+      this.emit();
     },
     onRemoveStore(e) { this.onStoreTap(e); },
     getSelection() {
       const product = this.read('product'), stores = this.read('selectedStores');
-      return { partNumber: product ? product.partNumber : null, product, storeNumbers: stores.map(s => s.storeNumber), stores };
+      return { partNumber: product ? product.partNumber : null, product, storeNumbers: this.selectedStoreNumbers(), stores };
     },
     emit() {
       // Property observers run inside the parent's update. Notify after that

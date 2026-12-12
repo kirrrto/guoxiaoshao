@@ -1,8 +1,8 @@
 {
   "light": {
-    "navBackground": "#FFFFFF",
+    "navBackground": "#F3F4F2",
     "navTextStyle": "black",
-    "pageBackground": "#FFFFFF",
+    "pageBackground": "#F3F4F2",
     "pullTextStyle": "dark",
     "tabColor": "#545956",
     "tabSelectedColor": "#006B3F",

@@ -290,6 +290,12 @@ Page(require('../../utils/language').page('mine', {
     syncTabBar(this, '/pages/mine/index');
     if (this.pageRetired) return;
     this.pageVisible = true;
+    if (!this.accountStillCurrent()) {
+      this.setData({ loadError: null });
+      await this.refresh({ force: true });
+      if (!this.pageRetired && this.pageVisible && this.paymentController) this.paymentController.show();
+      return;
+    }
     this.syncAuthorizationOverlay();
     this.setData({ testReturnAvailable: Boolean(peekTestReturn()) });
     this.observeAuthorization();
@@ -389,19 +395,26 @@ Page(require('../../utils/language').page('mine', {
       if (this.pageRetired || generation !== (this.accountGeneration || 0)) return;
       this.applyBoot(boot);
       this.setData({ ready: true, loadError: null, refreshError: null }, () => this.observeMembershipOffer());
-      this.consumePendingSection();
-      const pending = [this.loadNotifications({ force })];
+      this.consumePendingSection({ refreshing: true });
+      const pending = [];
+      if (this.data.showNotifications) pending.push(this.loadNotifications({ force }));
+      else if (force) {
+        this.invalidateNotificationRead();
+        if (this.data.notificationsLoading || this.data.notificationsLoadingMore) {
+          this.setData({ notificationsLoading: false, notificationsLoadingMore: false });
+        }
+      }
       if (this.data.showOrders && !skipOrders) pending.push(this.loadOrders({ force }));
       await Promise.all(pending);
     } catch (error) {
       if (this.pageRetired || generation !== (this.accountGeneration || 0)) return;
-      if (quiet) { this.setData({ refreshError: '账户信息刷新失败，当前显示上次记录。' }); return; }
+      if (quiet && this.accountStillCurrent()) { this.setData({ refreshError: '账户信息刷新失败，当前显示上次记录。' }); return; }
       this.setData({ loadError: error.message || String(error) });
     }
   },
 
   async loadOrders({ force = false, afterChange = false } = {}) {
-    if (this.pageRetired || this.data.orderActionBusy) return;
+    if (this.pageRetired || this.data.orderActionBusy || !this.accountStillCurrent()) return;
     if (!force && (this.data.ordersLoading || (this.ordersLoadedAt && Date.now() - this.ordersLoadedAt < SECONDARY_CACHE_MS))) return;
     const generation = (this.ordersGeneration || 0) + 1;
     const account = this.orderAccount();
@@ -409,7 +422,7 @@ Page(require('../../utils/language').page('mine', {
     this.setData({ ordersLoading: true, ordersError: null });
     try {
       const data = await call('member.status');
-      if (this.pageRetired || generation !== this.ordersGeneration || account !== this.orderAccount()) return;
+      if (this.pageRetired || generation !== this.ordersGeneration || account !== this.orderAccount() || !this.accountStillCurrent()) return;
       this.setOrderRecords(data.orders);
       this.ordersLoadedAt = Date.now();
     } catch (e) { if (!this.pageRetired && generation === this.ordersGeneration && account === this.orderAccount()) this.setData({ ordersError: afterChange ? '记录已清理，最新列表暂未加载成功。请重试加载。' : '会员记录暂时加载失败，请重试。' }); }
@@ -436,7 +449,7 @@ Page(require('../../utils/language').page('mine', {
   },
 
   isCurrentOrderAction(action) {
-    return this.isCurrentSession(action.session) && action.account === this.orderAccount()
+    return this.isCurrentSession(action.session) && this.accountStillCurrent() && action.account === this.orderAccount()
       && action.accountGeneration === (this.orderAccountGeneration || 0);
   },
 
@@ -545,37 +558,66 @@ Page(require('../../utils/language').page('mine', {
     this.quotaDayTimer = timer;
   },
 
+  clearAccountActivity() {
+    invalidateFollows();
+    this.paymentConsentGeneration = (this.paymentConsentGeneration || 0) + 1;
+    this.cancelPaymentConfirmation?.();
+    this.pageSession = (this.pageSession || 0) + 1;
+    this.invalidateNotificationRead();
+    this.notificationsNextCursor = null;
+    this.failedNotificationAction = null;
+    this.confirmingNotificationClear = null;
+    this.setData({ notifications: [], notificationsLoading: false, notificationsError: null, notificationsLoadingMore: false,
+      notificationsMoreError: null, notificationsHasMore: false, notificationsPaginationKnown: false, notificationsClearBefore: null,
+      notificationActionBusy: '', notificationDeletingId: '', notificationConfirming: false, notificationsActionError: null });
+    this.checkoutGeneration = (this.checkoutGeneration || 0) + 1;
+    this.checkoutContext = null;
+    this.userSelectedPlan = false;
+    this.offerSeen = new Set();
+    this.orderAccountGeneration = (this.orderAccountGeneration || 0) + 1;
+    this.orderConsentGeneration = (this.orderConsentGeneration || 0) + 1;
+    this.notificationConsentGeneration = (this.notificationConsentGeneration || 0) + 1;
+    this.ordersGeneration = (this.ordersGeneration || 0) + 1;
+    this.ordersLoadedAt = 0;
+    this.hiddenOrderIds = new Set();
+    this.failedOrderAction = null;
+    this.setData({ savingSettings: false, signing: false });
+    this.setData({ orders: [], ordersClearableCount: 0, ordersClearUnavailable: false, orderActionBusy: '', orderDeletingId: '', orderConfirming: false,
+      ordersLoading: false, ordersError: null, ordersActionError: null, ordersActionNote: '',
+      checkoutTarget: null, checkoutMessage: '', showPurchaseFeedback: false, purchaseFeedbackSent: false });
+  },
+
+  // A different tab can confirm a new account and then invalidate bootstrap.
+  // The known owner survives that invalidation. Never show an old snapshot
+  // as a fallback while the new account is offline.
+  accountStillCurrent() {
+    if (this.accountDetached) return false;
+    const owner = this.orderAccount();
+    const current = owner && currentQuotaOwner?.();
+    if (!current || current === owner) return true;
+    this.accountDetached = true;
+    this.accountGeneration = (this.accountGeneration || 0) + 1;
+    this.refreshing = null;
+    this.cancelQuotaDay();
+    this.stopDndClock();
+    this.disconnectOfferObserver();
+    this.paymentController?.dispose();
+    this.paymentController = null;
+    this.clearAccountActivity();
+    this.accountSnapshot = null;
+    this.setData({ ready: false, boot: null, membership: null, quota: null, settings: null, tasks: [],
+      showOrders: false, showNotifications: false, authorizationOpen: false, redemptionOpen: false,
+      paymentBusy: false, paymentChecking: false, paymentPendingId: '', redeeming: false, refreshError: null,
+      loadError: '账户已变化，请刷新后重试' });
+    this.syncAuthorizationOverlay();
+    return false;
+  },
+
   applyBoot(boot, { restoreCheckout = true } = {}) {
     this.quotaTasks = boot.tasks || [];
     const accountChanged = !this.data.boot || this.data.boot.identity.userKey !== boot.identity.userKey;
-    if (accountChanged) invalidateFollows();
-    if (accountChanged) this.paymentConsentGeneration = (this.paymentConsentGeneration || 0) + 1;
-    if (accountChanged) {
-      this.cancelPaymentConfirmation?.();
-      this.pageSession = (this.pageSession || 0) + 1;
-      this.invalidateNotificationRead();
-      this.notificationsNextCursor = null;
-      this.failedNotificationAction = null;
-      this.confirmingNotificationClear = null;
-      this.setData({ notifications: [], notificationsLoading: false, notificationsError: null, notificationsLoadingMore: false,
-        notificationsMoreError: null, notificationsHasMore: false, notificationsPaginationKnown: false, notificationsClearBefore: null,
-        notificationActionBusy: '', notificationDeletingId: '', notificationConfirming: false, notificationsActionError: null });
-      this.checkoutGeneration = (this.checkoutGeneration || 0) + 1;
-      this.checkoutContext = null;
-      this.userSelectedPlan = false;
-      this.offerSeen = new Set();
-      this.orderAccountGeneration = (this.orderAccountGeneration || 0) + 1;
-      this.orderConsentGeneration = (this.orderConsentGeneration || 0) + 1;
-      this.notificationConsentGeneration = (this.notificationConsentGeneration || 0) + 1;
-      this.ordersGeneration = (this.ordersGeneration || 0) + 1;
-      this.ordersLoadedAt = 0;
-      this.hiddenOrderIds = new Set();
-      this.failedOrderAction = null;
-      this.setData({ savingSettings: false, signing: false });
-      this.setData({ orders: [], ordersClearableCount: 0, ordersClearUnavailable: false, orderActionBusy: '', orderDeletingId: '', orderConfirming: false,
-        ordersLoading: false, ordersError: null, ordersActionError: null, ordersActionNote: '',
-        checkoutTarget: null, checkoutMessage: '', showPurchaseFeedback: false, purchaseFeedbackSent: false });
-    }
+    if (accountChanged) this.clearAccountActivity();
+    this.accountDetached = false;
     const membership = boot.membership;
     this.accountSnapshot = boot;
     const notifications = boot.notifications || {};
@@ -668,7 +710,7 @@ Page(require('../../utils/language').page('mine', {
     if (!candidate || !candidate.available) return;
     if (this.data.purchaseMode === 'upgrade' && !upgradeProducts([candidate], this.data.membership).length) return;
     this.userSelectedPlan = true;
-    this.selectMemberProduct(event.currentTarget.dataset.planId);
+    if (candidate.planId !== this.data.selectedPlanId) this.selectMemberProduct(candidate.planId);
   },
 
   canAutoSelectMemberProduct() {
@@ -1147,7 +1189,7 @@ Page(require('../../utils/language').page('mine', {
   },
 
   async loadNotifications({ force = false, targetCount, afterChange = false } = {}) {
-    if (this.notificationUnloaded || this.pageVisible === false || this.data.notificationActionBusy) return;
+    if (this.notificationUnloaded || this.pageVisible === false || this.data.notificationActionBusy || !this.accountStillCurrent()) return;
     if (!force && this.notificationReadPromise) return this.notificationReadPromise;
     if (!force && this.notificationsLoadedAt && Date.now() - this.notificationsLoadedAt < SECONDARY_CACHE_MS) return;
     const generation = (this.notificationGeneration || 0) + 1;
@@ -1160,7 +1202,7 @@ Page(require('../../utils/language').page('mine', {
         let cursor = null, hasMore = false, clearBefore = null, fetchedPages = 0, paginationKnown = false;
         do {
           const data = await call('notify.list', { limit: 20, ...(cursor ? { cursor } : {}) });
-          if (this.notificationUnloaded || generation !== this.notificationGeneration) return;
+          if (this.notificationUnloaded || generation !== this.notificationGeneration || !this.accountStillCurrent()) return;
           fetchedPages++;
           if (!cursor) clearBefore = data.clearBefore || null;
           this.rememberNotificationSnapshot(data.notifications || [], clearBefore);
@@ -1174,7 +1216,7 @@ Page(require('../../utils/language').page('mine', {
         this.setData({ notifications, notificationsHasMore: hasMore, notificationsPaginationKnown: paginationKnown, notificationsClearBefore: clearBefore });
         this.notificationsLoadedAt = Date.now();
       } catch (e) {
-        if (!this.notificationUnloaded && generation === this.notificationGeneration) this.setData({ notificationsError: afterChange ? '提醒记录已清理，但列表刷新失败。请重试加载最新记录。' : '提醒记录暂时加载失败，已显示的记录会保留，请重试。' });
+        if (!this.notificationUnloaded && generation === this.notificationGeneration && this.accountStillCurrent()) this.setData({ notificationsError: afterChange ? '提醒记录已清理，但列表刷新失败。请重试加载最新记录。' : '提醒记录暂时加载失败，已显示的记录会保留，请重试。' });
       } finally {
         if (!this.notificationUnloaded && generation === this.notificationGeneration) this.setData({ notificationsLoading: false });
       }
@@ -1185,7 +1227,7 @@ Page(require('../../utils/language').page('mine', {
   },
 
   async onLoadMoreNotifications() {
-    if (this.notificationUnloaded || this.pageVisible === false || this.data.notificationActionBusy || this.notificationReadPromise || !this.data.notificationsHasMore || !this.notificationsNextCursor) return;
+    if (this.notificationUnloaded || this.pageVisible === false || this.data.notificationActionBusy || this.notificationReadPromise || !this.data.notificationsHasMore || !this.notificationsNextCursor || !this.accountStillCurrent()) return;
     const generation = (this.notificationGeneration || 0) + 1;
     this.notificationGeneration = generation;
     const cursor = this.notificationsNextCursor;
@@ -1194,7 +1236,7 @@ Page(require('../../utils/language').page('mine', {
     const pending = (async () => {
       try {
         const data = await call('notify.list', { limit: 20, cursor });
-        if (this.notificationUnloaded || generation !== this.notificationGeneration) return;
+        if (this.notificationUnloaded || generation !== this.notificationGeneration || !this.accountStillCurrent()) return;
         this.rememberNotificationSnapshot(data.notifications || [], clearBefore);
         const seen = new Set(this.data.notifications.map(item => item.id));
         const additional = (data.notifications || []).filter(item => { if (seen.has(item.id)) return false; seen.add(item.id); return true; }).map(presentNotification);
@@ -1203,7 +1245,7 @@ Page(require('../../utils/language').page('mine', {
           notificationsHasMore: Boolean(data.hasMore && data.nextCursor && data.nextCursor !== cursor),
           notificationsPaginationKnown: typeof data.hasMore === 'boolean' && (!data.hasMore || Boolean(data.nextCursor && data.nextCursor !== cursor)) });
       } catch (e) {
-        if (!this.notificationUnloaded && generation === this.notificationGeneration) this.setData({ notificationsMoreError: '更早的提醒加载失败，请重试。' });
+        if (!this.notificationUnloaded && generation === this.notificationGeneration && this.accountStillCurrent()) this.setData({ notificationsMoreError: '更早的提醒加载失败，请重试。' });
       } finally {
         if (!this.notificationUnloaded && generation === this.notificationGeneration) this.setData({ notificationsLoadingMore: false });
       }
@@ -1214,7 +1256,7 @@ Page(require('../../utils/language').page('mine', {
   },
 
   async confirmNotificationAction(action) {
-    if (this.notificationUnloaded || this.pageVisible === false || this.data.notificationActionBusy || this.data.notificationConfirming) return;
+    if (this.notificationUnloaded || this.pageVisible === false || this.data.notificationActionBusy || this.data.notificationConfirming || !this.accountStillCurrent()) return;
     const session = this.pageSession || 0;
     const consent = this.notificationConsentGeneration || 0;
     const account = this.orderAccount();
@@ -1254,7 +1296,7 @@ Page(require('../../utils/language').page('mine', {
   },
 
   async applyNotificationAction(action) {
-    if (this.notificationUnloaded || this.data.notificationActionBusy) return;
+    if (this.notificationUnloaded || this.data.notificationActionBusy || !this.accountStillCurrent()) return;
     const session = this.pageSession || 0;
     const targetCount = this.data.notifications.length;
     this.invalidateNotificationRead();
@@ -1264,14 +1306,14 @@ Page(require('../../utils/language').page('mine', {
     try {
       const response = await call(action.type === 'clear' ? 'notify.clear' : 'notify.delete', action.type === 'clear' ? { before: action.before } : { id: action.id });
       if (action.type === 'clear' ? !response.cleared : !response.deleted) throw new Error('清理结果尚未确认');
-      if (!this.isCurrentSession(session)) return;
+      if (!this.isCurrentSession(session) || !this.accountStillCurrent()) return;
       const removed = new Set(action.type === 'clear' ? action.visibleIds : [action.id]);
       this.setData({ notifications: this.data.notifications.filter(item => !removed.has(item.id)), notificationsClearBefore: null });
       this.failedNotificationAction = null;
       applied = true;
       toast(action.type === 'clear' ? '已清空此前的提醒记录' : '已删除提醒记录', 'success');
     } catch (error) {
-      if (this.isCurrentSession(session)) {
+      if (this.isCurrentSession(session) && this.accountStillCurrent()) {
         this.failedNotificationAction = action;
         this.setData({ notificationsActionError: action.type === 'clear' ? '清空结果未确认，记录暂时保留。可重试原清空操作，新到提醒不受影响。' : '删除结果未确认，记录暂时保留。请重试。' });
       }
@@ -1345,13 +1387,13 @@ Page(require('../../utils/language').page('mine', {
   },
 
   async onToggleNotifications() {
-    if (this.pageRetired || this.data.notificationActionBusy || this.data.notificationConfirming) return;
+    if (this.pageRetired || this.data.notificationActionBusy || this.data.notificationConfirming || !this.accountStillCurrent()) return;
     const showNotifications = !this.data.showNotifications;
     this.setData({ showNotifications });
     if (showNotifications) await this.loadNotifications();
   },
 
-  consumePendingSection() {
+  consumePendingSection({ refreshing = false } = {}) {
     if (this.pageRetired || !this.pageVisible || !this.data.ready || this.data.loadError || typeof getApp !== 'function') return;
     const section = getApp().globalData.pendingMineSection;
     if (!['reminder-center', 'reminder-settings', 'membership-card', 'membership-offer', 'quota-card', 'notification-records'].includes(section)) return;
@@ -1363,7 +1405,7 @@ Page(require('../../utils/language').page('mine', {
     if (section === 'reminder-settings') this.setData({ showReminderSettings: true });
     if (section === 'notification-records') {
       this.setData({ showNotifications: true });
-      this.loadNotifications();
+      if (!refreshing) this.loadNotifications();
     }
     const nextTick = wx.nextTick || (fn => fn());
     nextTick(() => {

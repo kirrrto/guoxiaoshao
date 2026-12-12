@@ -28,7 +28,7 @@ const browser = await playwright.chromium.launch({ headless: true, ...(executabl
 const records = [], screenshotDir = path.join(directories[0], 'alignment-screenshots');
 fs.mkdirSync(screenshotDir, { recursive: true });
 try {
-  const page = await browser.newPage({ deviceScaleFactor: 1 });
+  const page = await browser.newPage({ deviceScaleFactor: 1, reducedMotion: 'reduce' });
   await page.route(/^https?:/, route => route.abort());
   for (const colorScheme of ['light', 'dark']) for (const fontScale of [1, 1.3]) {
     await page.emulateMedia({ colorScheme });

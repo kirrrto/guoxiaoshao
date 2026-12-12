@@ -3,6 +3,8 @@
  * storage bridge. Never use this for payment, quota or authorization receipts:
  * those operations must retain their existing durable recovery semantics.
  */
+const QUERY_SELECTION_KEY = 'gxs_query_selection_v1';
+const QUERY_RESULT_KEY = 'gxs_query_result_v1';
 const values = new Map();
 const reads = new Map();
 const revisions = new Map();
@@ -69,4 +71,4 @@ function removeSession(key) {
   return persist(key, null, true);
 }
 
-module.exports = { readSession, writeSession, removeSession };
+module.exports = { readSession, writeSession, removeSession, QUERY_SELECTION_KEY, QUERY_RESULT_KEY };

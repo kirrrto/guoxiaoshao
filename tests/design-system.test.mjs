@@ -99,7 +99,7 @@ test('color: values live in app.wxss tokens; pages and components only reference
 
 test('color: dark mode redefines every surface, text and semantic color', () => {
   const themed = ['--bg', '--surface', '--surface-top', '--elevated', '--pressed', '--scrim', '--line', '--text', '--text-2', '--text-3',
-    '--green-text', '--green-soft', '--warn', '--warn-soft', '--bad', '--bad-soft', '--pass', '--pass-fill', '--pass-edge',
+    '--green-text', '--green-soft', '--warn', '--warn-soft', '--bad', '--bad-soft', '--pass', '--pass-fill', '--pass-edge', '--pass-gold',
     '--image-tile', '--image-blend', '--icon-filter', '--skeleton', '--shadow-sheet'];
   for (const name of themed) {
     assert.ok(tokenBlocks.light[name], `${name} is defined`);
@@ -154,6 +154,12 @@ test('window chrome matches the page surface in both themes', () => {
   const app = JSON.parse(read('app.json'));
   assert.equal(app.darkmode, true);
   const theme = JSON.parse(read(app.themeLocation));
+  assert.equal(tokenBlocks.light['--bg'], '#F3F4F2');
+  assert.equal(tokenBlocks.light['--surface'], '#FFFFFF');
+  assert.equal(tokenBlocks.light['--surface-top'], '#EFF1EE');
+  assert.equal(tokenBlocks.light['--radius-tray'], '20px');
+  assert.equal(tokenBlocks.light['--pass-text'], 'var(--text)');
+  assert.notEqual(tokenBlocks.light['--pass-gold'], tokenBlocks.dark['--pass-gold']);
   const { list, ...tabColors } = app.tabBar;
   const used = JSON.stringify({ window: app.window, tabBar: tabColors }).match(/"@\w+"/g).map(value => value.slice(2, -1));
   assert.ok(used.length >= 8);

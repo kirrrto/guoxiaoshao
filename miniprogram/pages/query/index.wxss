@@ -14,6 +14,10 @@
     grid-template-areas: "network network" "refresh refresh" "heading heading" "selection results" "support results";
     grid-template-rows: auto auto auto max-content 1fr;
   }
+  .query-workspace.query-workspace--setup {
+    grid-template-areas: "network network" "refresh refresh" "heading heading" "selection support";
+    grid-template-rows: auto auto auto 1fr;
+  }
   .query-workspace > .network-notice { grid-area: network; }
   .query-workspace > .refresh-feedback { grid-area: refresh; }
   .query-workspace > .page-heading { grid-area: heading; }
@@ -45,26 +49,24 @@
 
 /* ── 当前选择 ─────────────────────────────────────────── */
 .pickup-intro { padding-top: var(--sp-4); }
-.selection-empty { margin-top: var(--sp-12); }
+.selection-empty { margin-top: var(--sp-20); }
 .pickup-intro-title, .selection-summary-title { display: block; font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); overflow-wrap: anywhere; }
-.selection-summary-product { display: flex; align-items: center; gap: var(--sp-12); padding-bottom: var(--sp-16); }
-.selection-summary-image-box { width: 64px; height: 72px; }
+.selection-summary .selection-summary-product.ui-disclosure { padding: 0 0 var(--sp-12); }
+.selection-summary-image-box { width: 56px; height: 64px; }
 .product-tile .selection-summary-image { width: 92%; height: 92%; }
 /* 个别机型的官方图留白较大，按原比例放大到与其他机型一致。 */
 .product-image-fit-pro { transform: translateY(-3.8%) scale(1.43); }
 .product-image-fit-max { transform: translateY(0.3%) scale(1.31); }
 .selection-summary-copy { flex: 1 1 0; min-width: 0; }
 .selection-summary-spec { display: block; margin-top: var(--sp-2); color: var(--text-2); font-size: var(--fs-sub); overflow-wrap: anywhere; }
-.selection-summary-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-12); min-height: 52px; padding-top: var(--sp-8); border-top: 1px solid var(--line); }
+.selection-summary .selection-summary-footer.ui-disclosure { padding: var(--sp-12) 0 var(--sp-8); }
 .selection-summary-location { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .selection-summary-stores { display: block; line-height: var(--lh-snug); }
 .selection-summary-city { display: block; color: var(--text-3); font-size: var(--fs-sub); }
-.selection-summary-change.ui-action { flex: none; white-space: nowrap; }
-.selection-summary-change .ui-action-label { flex: none; white-space: nowrap; }
 .selection-utilities { margin-top: var(--sp-8); }
 .pickup-quota { display: block; margin-top: var(--sp-4); color: var(--text-3); font-size: var(--fs-caption); }
 
-/* ── 查询结果：状态与观测时间成对，有货的门店整行转绿 ──── */
+/* ── 门店状态与观测时间成对，仅本次有效可取货状态点亮 ──── */
 .result-target-note { margin-bottom: var(--sp-12); color: var(--text-2); font-size: var(--fs-sub); overflow-wrap: anywhere; }
 .result-target-different { padding: var(--sp-8) var(--sp-12); border-radius: var(--radius-control); background: var(--warn-soft); color: var(--warn); }
 .result-receipt { padding-bottom: var(--sp-12); }
@@ -80,20 +82,11 @@
 .result-product-title { font-weight: 600; line-height: var(--lh-snug); overflow-wrap: anywhere; }
 
 .result-store { padding: var(--sp-12) 0; border-top: 1px solid var(--line); }
-.result-store--available {
-  margin: 0 calc(var(--sp-16) * -1);
-  padding-left: var(--sp-16);
-  padding-right: var(--sp-16);
-  border-top-color: transparent;
-  background: var(--green-soft);
-}
-.result-store--available + .result-store, .result-store--available + .result-next-action, .result-store--available + .ui-disclosure.ui-disclosure { border-top-color: transparent; }
 .result-store-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-12); }
 .result-store-name { flex: 1 1 0; min-width: 0; line-height: var(--lh-snug); }
 .result-store-title { font-weight: 600; }
 .result-store-city { color: var(--text-3); font-size: var(--fs-sub); }
-.result-store-heading > .pill { flex: none; }
-.result-store--available .pill-ok { padding-left: 0; padding-right: 0; background: transparent; }
+.result-store-heading > .pill { flex: none; padding: 0; background: transparent; font-size: var(--fs-sub); line-height: var(--lh-snug); }
 .result-store-quote { margin-top: var(--sp-4); color: var(--text-2); font-size: var(--fs-sub); overflow-wrap: anywhere; }
 .result-store-meta { margin-top: var(--sp-2); color: var(--text-3); font-size: var(--fs-caption); overflow-wrap: anywhere; }
 .result-store-meta.stale-note { color: var(--warn); }

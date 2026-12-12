@@ -16,6 +16,21 @@ function present(stores, patch = {}) {
   return { rt, page, row: page.data.follows[0] };
 }
 
+test('an old observation without a store ID can never authorize pickup or enter the editor as a target', t => {
+  t.mock.method(Date, 'now', () => NOW);
+  const { page, row } = present([null, {}, { status: 'available', observedAt: iso(1000) }]);
+  assert.equal(row.stores.length, 1);
+  assert.equal(row.stores[0].stale, true);
+  assert.equal(row.stores[0].storeLabel, '门店待确认');
+  assert.equal(row.hasAvailable, false);
+  page.refreshFollowPresentation();
+  assert.equal(page.data.follows[0].hasAvailable, false);
+  let editor;
+  page.openEditor = value => { editor = value; };
+  page.onEdit({ currentTarget: { dataset: { id: 'f1' } } });
+  assert.equal(editor.pickerValue.storeNumbers.length, 0);
+});
+
 test('paid users with plenty of authorization still see their own four-minute stock delay', t => {
   t.mock.method(Date, 'now', () => NOW);
   const { page, row } = present([store('R001', 240000), store('R002', 250000)]);
@@ -63,4 +78,54 @@ test('no-sample, paused and restricted targets never inflate the active delay su
   assert.equal(restricted.row.hasAvailable, false);
   assert.equal(restricted.row.observationLabel, '库存暂不可见');
   assert.equal(restricted.page.data.stockOverview, null);
+});
+
+test('offline clock updates only changed labels, then expires the stock action without another API call', t => {
+  let now = NOW;
+  t.mock.method(Date, 'now', () => now);
+  const { rt, page } = present([store('R001', 15000, { statusSince: iso(30000) })]);
+  page.pageNow = () => now;
+  page.setData({ networkOffline: true });
+  const patches = [], set = page.setData;
+  page.setData = (patch, cb) => { patches.push(patch); set(patch, cb); };
+  page.refreshFollowPresentation();
+  assert.equal(patches.length, 0);
+  now += 30000;
+  page.refreshFollowPresentation();
+  assert.equal(patches.length, 1);
+  assert.deepEqual(Object.keys(patches[0]).sort(), ['follows[0].observationAge', 'follows[0].stores[0].checkText']);
+  assert.equal(page.data.follows[0].observationAge, '45 秒前检查');
+  assert.ok(page.data.follows[0].stores[0].sinceText);
+  now += 120000;
+  page.refreshFollowPresentation();
+  const row = page.data.follows[0];
+  assert.equal(row.hasAvailable, false);
+  assert.equal(row.observationLabel, '上次 1 家可取货');
+  assert.equal(row.stores[0].observationState, 'stale');
+  assert.equal(row.stores[0].sinceText, null);
+  assert.equal(page.data.stockOverview.label, '库存更新有延迟');
+  assert.equal(rt.calls.length, 0);
+});
+
+test('fresh list replaces obsolete store fields and a local tick recovers an incomplete store array', async t => {
+  t.mock.method(Date, 'now', () => NOW);
+  const replacement = { followId: 'f1', status: 'active', partNumber: 'SKU-A', productTitle: 'Phone',
+    stores: [store('R002', 30000, { status: 'unavailable' }), store('R001', 45000), store('R003', 25000)] };
+  const rt = runtime(() => ({ follows: [replacement], limits: boot.limits }));
+  const page = rt.instance('pages/follow/index.js');
+  page.visible = true;
+  page.applyBoot(boot);
+  page.setData({ follows: [{ ...replacement, latestRestricted: true, stores: [store('R001', 15000, { limitPaused: true }), store('R002', 240000)] }], followsLoaded: true });
+  await page.loadFollows({ force: true });
+  const received = page.data.follows[0];
+  assert.deepEqual(Array.from(received.stores, item => item.storeNumber), ['R002', 'R001', 'R003']);
+  assert.equal(received.latestRestricted, undefined);
+  assert.equal(received.stores[1].limitPaused, undefined);
+  page.setData({ 'follows[0].stores': [null, received.stores[1]] });
+  page.refreshFollowPresentation();
+  const row = page.data.follows[0];
+  assert.deepEqual(Array.from(row.stores, item => item.storeNumber), ['R001']);
+  assert.equal(row.observationLabel, '1 家可取货');
+  assert.equal(row.observationAge, '45 秒前检查');
+  page.onUnload();
 });

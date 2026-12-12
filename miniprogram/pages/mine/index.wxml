@@ -1,30 +1,11 @@
 <wxs module="i18n" src="../../i18n/render.wxs" />
 <page-meta page-style="color-scheme:{{_themeMode || 'light'}};{{(redemptionOpen || authorizationOpen) ? 'overflow:hidden;' : ''}}" />
-<view class="page tab-page mine-page">
-  <picker class="mine-language" mode="selector" range="{{uiLanguage === 'en' ? englishLanguageLabels : languageLabels}}" value="{{uiLanguagePreference === 'en' ? 2 : (uiLanguagePreference === 'zh-CN' ? 1 : 0)}}" bindchange="onLanguageChoice" aria-label="{{i18n.t(ui,'语言 / Language')}}">
-    <view class="ui-action ui-action--plain"><text>{{i18n.t(ui,'语言 / Language')}}</text><view class="ui-chevron" aria-hidden="true"></view></view>
-  </picker>
+<view class="page tab-page mine-page {{ready && !loadError ? 'mine-page-ready' : ''}}">
   <view wx:if="{{networkOffline}}" class="network-notice" aria-role="status">{{i18n.t(ui,'网络已断开，恢复后自动刷新')}}</view>
-  <view wx:if="{{loadError}}" class="card load-error" aria-role="alert">
-    <view class="load-error-title">{{i18n.t(ui,'暂时没有连上')}}</view>
-    <view class="load-error-detail">{{i18n.t(ui,(loadError))}}</view>
-    <button class="btn btn-primary btn-block" bindtap="onRetryLoad">{{i18n.t(ui,'重试')}}</button>
-  </view>
-
-  <block wx:elif="{{!ready}}">
-    <view class="skeleton" aria-busy="true">
-      <view class="skeleton-card"><view class="skeleton-line skeleton-title"></view><view class="skeleton-line"></view><view class="skeleton-line skeleton-short"></view><view class="skeleton-bar"></view></view>
-      <view class="skeleton-card"><view class="skeleton-line skeleton-title"></view><view class="skeleton-line"></view><view class="skeleton-line skeleton-short"></view></view>
-      <view class="loading-line">{{i18n.t(ui,'正在读取账户信息…')}}</view>
-    </view>
-  </block>
-
-  <block wx:else>
-    <view wx:if="{{refreshError}}" class="banner banner-warn">{{i18n.t(ui,(refreshError))}}</view>
-
-    <!-- 账户与会员：身份一行，会员卡一张，套餐选择只在开通或续费时出现。 -->
-    <view id="membership-card" class="membership-card {{membership.active ? (membership.planId === 'member_365d' ? 'membership-annual' : 'membership-active') : ''}} {{contextualCheckout && checkoutTarget && !membership.active ? 'membership-contextual' : ''}}">
-      <view wx:if="{{!contextualCheckout || !checkoutTarget || membership.active}}" class="account-header">
+  <!-- 账户与会员：身份一行，会员卡一张，套餐选择只在开通或续费时出现。 -->
+  <view id="membership-card" class="membership-card {{membership && membership.active ? (membership.planId === 'member_365d' ? 'membership-annual' : 'membership-active') : ''}} {{contextualCheckout && checkoutTarget && membership && !membership.active ? 'membership-contextual' : ''}}">
+    <view class="mine-toolbar">
+      <view wx:if="{{ready && !loadError && (!contextualCheckout || !checkoutTarget || membership.active)}}" class="account-header">
         <view class="account-logo {{membership.active ? 'account-logo-member' : ''}}">
           <image wx:if="{{membership.active}}" class="member-pass-brand" src="/images/brand/logo-member-black-gold-96.png" mode="aspectFit" aria-label="{{i18n.t(ui,'果小哨会员标志')}}" />
           <image wx:else src="/images/brand/logo-mint-144.png" mode="aspectFit" aria-hidden="true" />
@@ -34,9 +15,29 @@
           <button class="ui-action ui-action--plain identity-copy" hover-class="ui-control-pressed" bindtap="onCopyId" aria-label="{{i18n.t(ui,'复制用户编号')}}"><text class="ui-action-label">{{i18n.m(ui,'用户 {0}',[(boot.identity.openidMasked)])}}</text><text class="identity-copy-label">{{i18n.t(ui,'复制')}}</text></button>
         </view>
       </view>
-      <view wx:if="{{!membership.active && contextualCheckout && checkoutTarget}}" class="page-heading member-card-title">
+      <view wx:if="{{ready && !loadError && !membership.active && contextualCheckout && checkoutTarget}}" class="page-heading member-card-title">
         <view class="page-title member-card-heading">{{i18n.t(ui,'为这款持续留意')}}</view>
       </view>
+      <picker class="mine-language" mode="selector" range="{{uiLanguage === 'en' ? englishLanguageLabels : languageLabels}}" value="{{uiLanguagePreference === 'en' ? 2 : (uiLanguagePreference === 'zh-CN' ? 1 : 0)}}" bindchange="onLanguageChoice" aria-label="{{i18n.t(ui,'语言 / Language')}}">
+        <view class="mine-language-choice"><image class="ui-icon" src="/images/tab/markets.png" aria-hidden="true" /><text>{{uiLanguage === 'en' ? 'English' : '中文'}}</text></view>
+      </picker>
+    </view>
+    <view wx:if="{{loadError}}" class="card load-error" aria-role="alert">
+      <view class="load-error-title">{{i18n.t(ui,'暂时没有连上')}}</view>
+      <view class="load-error-detail">{{i18n.t(ui,(loadError))}}</view>
+      <button class="btn btn-primary btn-block" bindtap="onRetryLoad">{{i18n.t(ui,'重试')}}</button>
+    </view>
+
+    <block wx:elif="{{!ready}}">
+      <view class="skeleton" aria-busy="true">
+        <view class="skeleton-card"><view class="skeleton-line skeleton-title"></view><view class="skeleton-line"></view><view class="skeleton-line skeleton-short"></view><view class="skeleton-bar"></view></view>
+        <view class="skeleton-card"><view class="skeleton-line skeleton-title"></view><view class="skeleton-line"></view><view class="skeleton-line skeleton-short"></view></view>
+        <view class="loading-line">{{i18n.t(ui,'正在读取账户信息…')}}</view>
+      </view>
+    </block>
+
+    <block wx:else>
+      <view wx:if="{{refreshError}}" class="banner banner-warn">{{i18n.t(ui,(refreshError))}}</view>
 
       <view wx:if="{{contextualCheckout && (checkoutTarget || checkoutMessage || checkoutLoading)}}" class="card checkout-context" aria-live="polite">
         <view wx:if="{{membership.active}}" class="card-title">{{i18n.t(ui,'继续完成关注设置')}}</view>
@@ -137,7 +138,7 @@
             <view wx:for="{{boot.memberProduct.coreBenefits}}" wx:key="*this">{{i18n.t(ui,item)}}</view>
           </view>
           <view class="membership-packages {{contextualCheckout && !membership.active ? 'membership-packages-context' : ''}}" aria-label="{{i18n.t(ui,'选择会员套餐')}}">
-            <button wx:for="{{displayMemberProducts}}" wx:key="planId" class="membership-package {{selectedPlanId === item.planId ? 'membership-package-selected' : ''}}" hover-class="membership-package-pressed" data-plan-id="{{item.planId}}" disabled="{{subscribing || redeeming || paymentBusy || paymentChecking || paymentPendingId || paymentConfirming}}" bindtap="onSelectMemberProduct" aria-label="{{i18n.t(ui,item.nameText)}} · {{i18n.t(ui,item.durationText)}} · {{i18n.t(ui,item.benefitShort)}} · {{item.standardPriceText ? i18n.m(ui,'优惠价{0}，标准价{1}',[item.priceText,item.standardPriceText]) : item.priceText}}{{selectedPlanId === item.planId ? i18n.t(ui,'，已选') : ''}}">
+            <button wx:for="{{displayMemberProducts}}" wx:key="planId" class="membership-package {{selectedPlanId === item.planId ? 'membership-package-selected' : ''}}" hover-class="membership-package-pressed" data-plan-id="{{item.planId}}" aria-pressed="{{selectedPlanId === item.planId}}" disabled="{{subscribing || redeeming || paymentBusy || paymentChecking || paymentPendingId || paymentConfirming}}" bindtap="onSelectMemberProduct" aria-label="{{i18n.t(ui,item.nameText)}} · {{i18n.t(ui,item.durationText)}} · {{i18n.t(ui,item.benefitShort)}} · {{item.standardPriceText ? i18n.m(ui,'优惠价{0}，标准价{1}',[item.priceText,item.standardPriceText]) : item.priceText}}{{selectedPlanId === item.planId ? i18n.t(ui,'，已选') : ''}}">
               <view class="membership-package-radio" aria-hidden="true"><view class="ui-check"></view></view>
               <view class="membership-package-heading">
                 <view class="membership-package-name-line"><text class="membership-package-name">{{i18n.t(ui,(item.nameText))}}</text><text class="membership-package-duration">{{i18n.t(ui,(item.durationText))}}</text></view>
@@ -195,8 +196,10 @@
           <button class="btn btn-text btn-block redemption-close" hover-class="ui-control-pressed" disabled="{{subscribing || redeeming}}" bindtap="onOpenRedemption">{{i18n.t(ui,'关闭')}}</button>
         </view>
       </view>
-    </view>
+    </block>
+  </view>
 
+  <view wx:if="{{ready && !loadError}}" class="mine-services">
     <!-- 微信提醒：授权次数、通知设置与个人提醒记录。 -->
     <view id="reminder-center" class="card card-rows-end reminder-card">
       <view class="mine-reminder-heading">
@@ -245,7 +248,7 @@
         <view class="reminder-settings-note">{{i18n.t(ui,'北京时间每日生效，结束后不补发旧提醒。')}}</view>
       </view>
       <button wx:if="{{!paymentPendingId}}" class="ui-disclosure reminder-row member-notification-experience notification-test-entry" hover-class="ui-control-pressed" disabled="{{paymentBusy || paymentChecking || paymentConfirming}}" bindtap="onTestNotification"><text class="ui-disclosure-label">{{i18n.t(ui,'体验微信提醒')}}</text><view class="ui-chevron" aria-hidden="true"></view></button>
-      <button id="notification-records" class="ui-disclosure reminder-row" hover-class="ui-control-pressed" bindtap="onToggleNotifications" aria-expanded="{{showNotifications}}"><text class="ui-disclosure-label">{{i18n.t(ui,'提醒记录')}}</text><view class="ui-disclosure-meta"><text wx:if="{{notifications.length}}">{{i18n.m(ui,'{0} 条',[(notifications.length)])}}</text><view class="ui-chevron {{showNotifications ? 'ui-chevron--up' : 'ui-chevron--down'}}" aria-hidden="true"></view></view></button>
+      <button id="notification-records" class="ui-disclosure reminder-row" hover-class="ui-control-pressed" bindtap="onToggleNotifications" aria-expanded="{{showNotifications}}"><text class="ui-disclosure-label">{{i18n.t(ui,'提醒记录')}}</text><view class="ui-disclosure-meta"><view class="ui-chevron {{showNotifications ? 'ui-chevron--up' : 'ui-chevron--down'}}" aria-hidden="true"></view></view></button>
       <view wx:if="{{showNotifications}}" class="notification-panel ui-reveal">
         <view wx:if="{{notificationsLoading && !notifications.length}}" class="loading-line">{{i18n.t(ui,'正在加载提醒记录…')}}</view>
         <view wx:elif="{{notificationsLoading}}" class="loading-line">{{i18n.t(ui,'正在更新提醒记录…')}}</view>
@@ -325,7 +328,7 @@
     </view>
 
     <view class="footer-note">{{i18n.m(ui,'果小哨 {0}',[(versionLabel)])}}</view>
-  </block>
+  </view>
   <button wx:if="{{loadError || !ready}}" class="ui-action ui-action--plain" hover-class="ui-control-pressed" bindtap="onPrivacy">{{i18n.t(ui,'隐私说明')}}</button>
 </view>
 

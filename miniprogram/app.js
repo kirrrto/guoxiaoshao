@@ -140,6 +140,14 @@ App({
           const store = require('./utils/store');
           store.getBootstrap().catch(() => {});
           if (needsCatalog) store.getCatalog().catch(() => {});
+          if (path === 'pages/query/index' && typeof wx.getStorage === 'function') {
+            // Query.onLoad joins these reads. Other destinations don't need
+            // the last local selection or the previous account's receipt.
+            const { readSession, QUERY_SELECTION_KEY, QUERY_RESULT_KEY } = require('./utils/session');
+            const { localKey } = require('./utils/local-key');
+            readSession(localKey(QUERY_SELECTION_KEY));
+            readSession(localKey(QUERY_RESULT_KEY));
+          }
         }
       }, () => {});
     }
@@ -291,8 +299,8 @@ App({
         this.globalData.cloudError = null;
         const transport = createPreviewTransport(wx, origin, Date.now);
         this.globalData.cloud = transport;
-        // Pre-warm login in parallel with the initial catalog fetch without blocking ensureCloud.
-        if (typeof transport.ensureSession === 'function') transport.ensureSession().catch(() => {});
+        // prepareEntryCloud starts account and catalog reads together on landing
+        // pages that need them. Public-only actions never require a login.
         return transport;
       }
       if (previewSettings.enabled && previewSettings.allowRelease === true) {

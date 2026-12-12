@@ -190,8 +190,13 @@ test('changing region and returning while waiting suppresses older receipts; doe
   const q = deferred(), { page, rt } = await setup({ 'market.pickup': async p => { await q.promise; return receipt(p); } });
   const original = page.data.market;
   const call = page.onQuery(); await page.onQuery();
-  page.onMarket(tap({ market: 'HK' })); page.onMarket(tap({ market: original }));
+  page.onMarket(tap({ market: 'HK' }));
+  assert.equal(page.data.canQuery, false);
+  assert.equal(page.data.queryLabel, '上一笔查询中…');
+  await page.onQuery();
+  page.onMarket(tap({ market: original }));
   q.resolve(); await call;
+  assert.equal(page.data.canQuery, true);
   assert.equal(page.data.receipt, null);
   assert.equal(rt.calls.filter(c => c.action === 'market.pickup').length, 1);
 });
@@ -1247,5 +1252,35 @@ test('losing the network retires the regional stock receipt until the user makes
   assert.equal(page.data.receipt.previous, true, 'a late response spanning a hidden disconnect stays historical');
   assert.equal(requests(), beforeTabSwitch + 1);
   await page.onQuery(); assert.equal(page.data.receipt.tone, 'ok', 'a new explicit check recovers normally');
+  page.onUnload();
+});
+
+
+test('returning to a multi-store regional watch keeps the selected store and valid receipt without querying again', async () => {
+  const { page, state, rt } = await setup();
+  page.onMarket(tap({ market: 'TW' }));
+  const [first, second] = page.data.stores;
+  state.rows = [{ followId: 'watch', status: 'active', market: 'TW', partNumber: page.part, storeNumbers: [first.id, second.id] }];
+  await page.loadWatches();
+  page.onChoice({ ...tap({ field: 'store' }), detail: { value: 1 } });
+  await page.onQuery();
+  const time = page.data.receipt.time;
+  const patches = [], set = page.setData;
+  page.setData = (patch, cb) => { patches.push(patch); set(patch, cb); };
+  page.paint();
+  page.onSelectWatch(tap({ id: 'watch' }));
+  assert.equal(patches.length, 0);
+  assert.equal(page.store, second.id);
+  assert.equal(page.data.receipt.time, time);
+  assert.equal(page.data.watchRows[0].selected, true);
+  page.onMarket(tap({ market: 'JP' }));
+  assert.equal(page.data.watchRows[0].selected, false);
+  page.onSelectWatch(tap({ id: 'watch' }));
+  assert.equal(page.market, 'TW');
+  assert.equal(page.store, second.id);
+  assert.equal(page.data.receipt, null, 'a region switch still invalidates the previous receipt');
+  assert.equal(rt.calls.filter(c => c.action === 'market.pickup').length, 1);
+  page.onHide();
+  assert.equal(page.data.watchRows.length, 0);
   page.onUnload();
 });

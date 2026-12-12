@@ -59,6 +59,8 @@ let catalogRetryAt = 0;
 let catalogRaw = null;
 let catalogStorageRead = false;
 let catalogStoragePromise = null;
+let catalogBrowsePromise = null;
+const CATALOG_BROWSE_WAIT_MS = 24;
 const catalogListeners = new Set();
 const quotaListeners = new Set();
 const subscriptionListeners = new Set();
@@ -94,7 +96,7 @@ function resetSession() {
   try { require('./conversion-events').configure(null); }
   catch (error) { console.error('[gxs] conversion configuration', error); }
   latestQuota = null; latestBalance = null; quotaOwner = null;
-  bootstrapFetchedAt = 0; catalogCheckedAt = 0; catalogRetryAt = 0; catalogPromise = null; catalogGeneration += 1;
+  bootstrapFetchedAt = 0; catalogCheckedAt = 0; catalogRetryAt = 0; catalogPromise = null; catalogBrowsePromise = null; catalogGeneration += 1;
   const app = getApp();
   if (app && app.globalData && app.globalData.cloud && typeof app.globalData.cloud.clearSession === 'function') {
     app.globalData.cloud.clearSession();
@@ -328,18 +330,23 @@ function subscribeQuota(listener) {
   return () => quotaListeners.delete(listener);
 }
 
-function peekFreshBootstrap() {
-  if (pendingFollowCountWrites.size) return null;
-  const app = getApp();
-  const cached = app && app.globalData && app.globalData.bootstrap;
-  if (!cached || !cached.identity || !cached.identity.userKey) return null;
+function freshBootstrap() {
+  const cached = getApp()?.globalData?.bootstrap;
+  if (!cached) return null;
   const localNow = Date.now(), now = bootstrapNow(cached, localNow);
   const beijingDay = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
   const member = cached.membership;
   const tierExpiry = member?.planId === 'member_365d' ? member.annualExpiresAt : member?.planId === 'member_30d' ? member.enhancedExpiresAt : null;
   const expired = member?.active && [member.expiresAt, tierExpiry].some(value => Date.parse(value) <= now);
   const changedDay = cached.quota && cached.quota.dayKey && cached.quota.dayKey !== beijingDay;
-  return localNow - bootstrapFetchedAt < BOOTSTRAP_TTL_MS && !expired && !changedDay ? cached : null;
+  const age = localNow - bootstrapFetchedAt;
+  return age >= 0 && age < BOOTSTRAP_TTL_MS && !expired && !changedDay ? cached : null;
+}
+
+function peekFreshBootstrap() {
+  if (pendingFollowCountWrites.size) return null;
+  const cached = freshBootstrap();
+  return cached?.identity?.userKey ? cached : null;
 }
 
 async function getBootstrap({ force = false, afterFollowWrites = false } = {}) {
@@ -348,16 +355,10 @@ async function getBootstrap({ force = false, afterFollowWrites = false } = {}) {
     const pending = [...pendingFollowCountWrites].filter(write => write.owner === quotaOwner);
     await Promise.all(pending.map(write => write.request.catch(() => {})));
   }
-  const app = getApp();
-  const cached = app.globalData.bootstrap;
-  const localNow = Date.now(), now = bootstrapNow(cached, localNow);
-  const beijingDay = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
-  const member = cached?.membership;
-  const tierExpiry = member?.planId === 'member_365d' ? member.annualExpiresAt : member?.planId === 'member_30d' ? member.enhancedExpiresAt : null;
-  const expired = member?.active && [member.expiresAt, tierExpiry].some(value => Date.parse(value) <= now);
-  const changedDay = cached && cached.quota && cached.quota.dayKey && cached.quota.dayKey !== beijingDay;
-  if (!force && cached && localNow - bootstrapFetchedAt < BOOTSTRAP_TTL_MS && !expired && !changedDay) return cached;
-  if (!force && bootstrapPromise) return bootstrapPromise;
+  if (!force) {
+    const cached = freshBootstrap();
+    if (cached) return cached;
+  }
   return refreshBootstrap();
 }
 
@@ -375,7 +376,7 @@ function indexCatalog(raw) {
     // repeat each product, so provenance/unused upstream metadata can exceed
     // WeChat's one-update payload limit when images are added.
     const product = {};
-    for (const key of ['partNumber', 'category', 'familyKey', 'familyName', 'model', 'title', 'attributes', 'priceCny', 'comingSoon', 'supported', 'querySupported', 'monitorSupported', 'targetType', 'verificationStatus', 'imageUrl', 'imageAlt']) {
+    for (const key of PRODUCT_UI_FIELDS) {
       if (source[key] !== undefined) product[key] = source[key];
     }
     const fallback = !product.imageUrl && getProductImages()[product.partNumber];
@@ -436,9 +437,13 @@ function validCatalog(raw) {
 
 // The indexed catalog lives only in JavaScript memory. Pages bind its version
 // and target-picker reads it here, so products never cross the render bridge.
+function catalogSnapshot() {
+  return getApp().globalData.catalog || indexCatalog(cachedCatalog() || getCatalogSeed());
+}
+
 function currentCatalog() {
   const app = getApp();
-  if (!app.globalData.catalog) app.globalData.catalog = indexCatalog(cachedCatalog() || getCatalogSeed());
+  if (!app.globalData.catalog) app.globalData.catalog = catalogSnapshot();
   return app.globalData.catalog;
 }
 
@@ -449,7 +454,9 @@ function subscribeCatalog(listener) {
 
 function normalizeCatalogStorage(value) {
   if (!validCatalog(value)) return null;
-  const hasExtraFields = value.products.some(p => p && Object.keys(p).some(k => !PRODUCT_UI_FIELD_SET.has(k)));
+  if (value.products.some(p => !p || !p.partNumber) || value.stores.some(store => !store || !store.storeNumber)
+      || (value.families && (!Array.isArray(value.families) || value.families.some(family => !family)))) return null;
+  const hasExtraFields = value.products.some(p => Object.keys(p).some(k => !PRODUCT_UI_FIELD_SET.has(k)));
   if (!hasExtraFields) return value;
   const compact = compactCatalogRaw(value);
   writeSession(CATALOG_KEY, compact);
@@ -470,10 +477,40 @@ function loadCatalogCache() {
   if (catalogStoragePromise) return catalogStoragePromise;
   catalogStoragePromise = readSession(CATALOG_KEY).then(value => {
     catalogStorageRead = true;
-    catalogRaw = normalizeCatalogStorage(value);
+    try { catalogRaw = normalizeCatalogStorage(value); }
+    catch (_) { catalogRaw = null; }
     return catalogRaw;
   });
   return catalogStoragePromise;
+}
+
+function publishCatalog(indexed, notifyInitial = true) {
+  const app = getApp();
+  const previous = app.globalData.catalog;
+  app.globalData.catalog = indexed;
+  if (previous ? previous.version === indexed.version : !notifyInitial) return;
+  for (const listener of catalogListeners) {
+    try { listener(indexed); } catch (error) { console.error('[gxs] catalog listener', error); }
+  }
+}
+
+// Let the bundled catalog serve the first frame when the storage bridge is
+// busy. Keep the pending disk read for version negotiation and hydrate existing
+// pickers when it returns. Forced refreshes still await the server.
+function prepareCatalogForBrowsing() {
+  if (catalogBrowsePromise) return catalogBrowsePromise;
+  const generation = catalogGeneration;
+  let timer;
+  const hydrated = loadCatalogCache().then(cached => {
+    if (!cached || generation !== catalogGeneration) return;
+    const app = getApp();
+    const previous = app.globalData.catalog;
+    if (previous && (previous.version !== catalogSeedCache?.version || previous.version === cached.version)) return;
+    publishCatalog(indexCatalog(cached), false);
+  });
+  const budget = new Promise(resolve => { timer = setTimeout(resolve, CATALOG_BROWSE_WAIT_MS); });
+  catalogBrowsePromise = Promise.race([hydrated, budget]).finally(() => clearTimeout(timer));
+  return catalogBrowsePromise;
 }
 
 async function refreshCatalog({ force = false } = {}) {
@@ -481,6 +518,7 @@ async function refreshCatalog({ force = false } = {}) {
   const generation = catalogGeneration;
   const app = getApp();
   const request = () => {
+    if (generation !== catalogGeneration) return catalogSnapshot();
     // Read the persisted snapshot before choosing ifVersion. A seed created by
     // a picker during startup must not cause an avoidable full catalog reply.
     const cached = cachedCatalog();
@@ -491,7 +529,7 @@ async function refreshCatalog({ force = false } = {}) {
     return call('catalog.get', version ? { ifVersion: version } : {}).then(response => {
       // An earlier request may finish after this session has been invalidated.
       // Its result must not publish, persist or reset the new session's timers.
-      if (generation !== catalogGeneration) return app.globalData.catalog || indexCatalog(cachedCatalog() || getCatalogSeed());
+      if (generation !== catalogGeneration) return catalogSnapshot();
       const staleServer = Boolean(response && !response.unchanged && Array.isArray(response.products) && Array.isArray(response.stores)
         && (isOlderThanCatalog(response, version) || isOlderThanCatalog(response, getCatalogSeed().version)));
       if (!response || (!response.unchanged && !staleServer && !validCatalog(response))) throw new Error('商品目录暂时不可用，请稍后刷新');
@@ -499,22 +537,15 @@ async function refreshCatalog({ force = false } = {}) {
       catalogRetryAt = 0;
       if (response.unchanged || staleServer) {
         if (!app.globalData.catalog || app.globalData.catalog.version !== version) {
-          const indexed = indexCatalog(raw);
-          app.globalData.catalog = indexed;
-          if (!current || current.version !== indexed.version) {
-            for (const listener of catalogListeners) { try { listener(indexed); } catch (e) { console.error('[gxs] catalog listener', e); } }
-          }
+          publishCatalog(indexCatalog(raw));
         }
         return app.globalData.catalog;
       }
       const indexed = indexCatalog(response);
-      app.globalData.catalog = indexed;
       const compact = compactCatalogRaw(response);
       catalogRaw = compact;
       writeSession(CATALOG_KEY, compact);
-      if (!current || current.version !== indexed.version) {
-        for (const listener of catalogListeners) { try { listener(indexed); } catch (e) { console.error('[gxs] catalog listener', e); } }
-      }
+      publishCatalog(indexed);
       return indexed;
     });
   };
@@ -529,15 +560,8 @@ async function getCatalog({ force = false } = {}) {
   const app = getApp();
   if (typeof wx.getStorage === 'function' && !catalogStorageRead) {
     const generation = catalogGeneration;
-    const cached = await loadCatalogCache();
-    const isSeedCurrent = Boolean(app.globalData.catalog && catalogSeedCache && app.globalData.catalog.version === catalogSeedCache.version);
-    if (generation === catalogGeneration && cached && (!app.globalData.catalog || isSeedCurrent && app.globalData.catalog.version !== cached.version)) {
-      const previous = app.globalData.catalog;
-      app.globalData.catalog = indexCatalog(cached);
-      if (previous && previous.version !== cached.version) {
-        for (const listener of catalogListeners) { try { listener(app.globalData.catalog); } catch (e) { console.error('[gxs] catalog listener', e); } }
-      }
-    }
+    await prepareCatalogForBrowsing();
+    if (generation !== catalogGeneration) return catalogSnapshot();
   }
   const catalog = currentCatalog();
   if (force) return refreshCatalog({ force: true });

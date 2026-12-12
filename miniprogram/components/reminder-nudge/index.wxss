@@ -3,7 +3,7 @@
 .reminder-dialog { box-sizing: border-box; width: 100%; max-width: 320px; padding: var(--sp-24) var(--sp-20) var(--sp-16); border-radius: var(--radius-tray); background: var(--elevated); color: var(--text); }
 .reminder-title { font-size: var(--fs-headline); font-weight: 600; line-height: var(--lh-snug); }
 .reminder-counts { display: flex; gap: var(--sp-8); margin-top: var(--sp-16); }
-.reminder-count { display: flex; flex: 1 1 0; align-items: baseline; justify-content: space-between; padding: var(--sp-12); border-radius: var(--radius-control); background: var(--surface); color: var(--text-2); font-size: var(--fs-sub); }
+.reminder-count { display: flex; flex: 1 1 0; align-items: baseline; justify-content: space-between; padding: var(--sp-12); border-radius: var(--radius-control); background: var(--surface-top); color: var(--text-2); font-size: var(--fs-sub); }
 .reminder-number { color: var(--text); font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); }
 .reminder-unit { color: var(--text-2); font-size: var(--fs-sub); font-weight: 400; }
 .reminder-detail { margin: var(--sp-16) 0; color: var(--text-2); font-size: var(--fs-sub); line-height: var(--lh-normal); }

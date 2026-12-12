@@ -315,7 +315,7 @@ Page(require('../../utils/language').page('markets', {
       signinMessage: accountReady && outcome ? c[outcome.key] : quota && !access.member && quota.signedInToday ? c.signed : '',
       signinPrimary: Boolean(showSignin && !launchRestricted && !pending && quota.balance < 1),
       costText: costText || '', maxCost: quota ? (access.member ? 0 : 1) : null,
-      queryLabel: busyHere ? c.checking : pending ? c.resume : c.query, busyHere: !!busyHere,
+      queryLabel: busyHere ? c.checking : this.queryToken ? c.finishingPrevious : pending ? c.resume : c.query, busyHere: !!busyHere,
       canQuery: Boolean(directoryReady && accountReady && !this.queryToken && !this.signinToken && !this.data.networkOffline
         && (pending || (queryEnabled && !launchRestricted && (access.member || quota.balance >= 1)))),
       receipt: receipt || null, queryError: accountReady && (queryEnabled || this.queryError !== 'closed') && c[this.queryError] || '',
@@ -334,6 +334,8 @@ Page(require('../../utils/language').page('markets', {
     for (const [key, value] of Object.entries(view)) {
       const previous = this.data[key];
       if (previous === value || (Array.isArray(value) && value.length === 0 && Array.isArray(previous) && previous.length === 0)) continue;
+      if (key === 'receipt' && previous && value && Object.keys(value).length === Object.keys(previous).length
+        && Object.keys(value).every(field => previous[field] === value[field])) continue;
       patch[key] = value;
     }
     if (Object.keys(patch).length) this.setData(patch);

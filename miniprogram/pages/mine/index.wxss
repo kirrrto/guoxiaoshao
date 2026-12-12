@@ -1,9 +1,26 @@
 @import "../../styles/reminder-center.wxss";
 
-.mine-language { display: block; margin-left: auto; width: fit-content; }
+/* 语言与账户共用一行，网络异常时仍可切换语言。 */
+.mine-toolbar { display: flex; align-items: center; gap: var(--sp-8); flex-wrap: wrap; margin-bottom: var(--sp-12); }
+.mine-language { flex: none; margin-left: auto; }
+.mine-language-choice { display: flex; align-items: center; justify-content: center; min-height: var(--tap); gap: var(--sp-4); padding: 0 var(--sp-8); font-size: var(--fs-sub); color: var(--text-2); }
+.mine-language-choice .ui-icon { width: 16px; height: 16px; }
+.mine-toolbar .member-card-title { flex: 1 1 180px; margin: 0; }
+.membership-card, .mine-services { min-width: 0; }
+@media (min-width: 900px) {
+  .page.mine-page-ready {
+    display: grid;
+    max-width: 1080px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    column-gap: var(--sp-24);
+    padding: var(--sp-16) var(--sp-24) var(--sp-24);
+  }
+  .mine-page-ready .network-notice { grid-column: 1 / -1; }
+}
 
 /* ── 身份行 ───────────────────────────────────────────── */
-.account-header { display: flex; align-items: center; gap: var(--sp-12); min-height: 56px; margin: 0 0 var(--sp-12); }
+.account-header { display: flex; align-items: center; gap: var(--sp-12); min-height: 56px; flex: 1 1 194px; min-width: 0; }
 /* 标志图片四周带浅色留白：放大后由同形圆角裁掉。 */
 .account-logo { flex: none; width: 48px; height: 48px; overflow: hidden; border-radius: 24%; }
 .account-logo image { display: block; width: 100%; height: 100%; transform: scale(1.1); }
@@ -15,7 +32,6 @@
 .identity-copy-label { flex: none; color: var(--text-2); font-weight: 600; }
 /* 44px 点击区保留，视觉上贴近标题。 */
 .account-header .identity-copy { margin: calc(var(--sp-8) * -1) 0; }
-.member-card-title.page-heading { margin-bottom: var(--sp-8); }
 .member-expired-note { margin: 0 0 var(--sp-12); color: var(--warn); font-size: var(--fs-sub); }
 
 /* ── 会员卡 ───────────────────────────────────────────── */
@@ -23,22 +39,22 @@
   position: relative;
   overflow: hidden;
   margin: 0 0 var(--sp-12);
-  padding: var(--sp-24);
+  padding: var(--sp-16);
   border: 1px solid var(--pass-edge);
   border-radius: var(--radius-tray);
   background-color: var(--pass);
   background-image: var(--pass-fill);
   color: var(--pass-text);
 }
-.member-pass-watermark { position: absolute; right: -30px; bottom: -38px; width: 164px; height: 164px; opacity: 0.12; }
-.member-pass-title { position: relative; font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); }
+.member-pass-watermark { position: absolute; right: var(--sp-16); top: var(--sp-12); width: 36px; height: 36px; opacity: 0.82; }
+.member-pass-title { position: relative; padding-right: var(--sp-40); font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); }
 .member-unlock-stats {
   position: relative;
   display: flex;
   align-items: stretch;
   gap: var(--sp-12);
-  margin-top: var(--sp-20);
-  padding-top: var(--sp-16);
+  margin-top: var(--sp-12);
+  padding-top: var(--sp-12);
   border-top: 1px solid var(--pass-line);
 }
 .member-unlock-stat { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-4); }
@@ -48,7 +64,7 @@
 .member-unlock-value--muted { color: var(--pass-text-2); }
 .member-unlock-unit { color: var(--pass-text-2); font-size: var(--fs-sub); font-weight: 400; }
 
-.member-overview { position: relative; display: flex; flex-direction: column; gap: var(--sp-4); }
+.member-overview { position: relative; display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-4) var(--sp-12); padding-right: var(--sp-40); }
 .member-renewal { display: flex; align-items: baseline; gap: var(--sp-4); font-size: var(--fs-sub); font-weight: 400; line-height: var(--lh-tight); }
 .member-renewal-label { color: var(--pass-text-2); font-size: var(--fs-sub); font-weight: 400; }
 .member-renewal-days { font-size: var(--fs-display); font-weight: 600; line-height: var(--lh-tight); }
@@ -98,7 +114,7 @@
 .payment-note { margin-top: var(--sp-12); color: var(--text-2); font-size: var(--fs-sub); overflow-wrap: anywhere; }
 .purchase-unavailable-note { margin: 0 var(--sp-4) var(--sp-12); color: var(--text-3); }
 
-/* ── 套餐选择：一组行，选中行抬起为白色 ────────────────── */
+/* 套餐整行可选，单选标志和底色一起表示选中。 */
 .membership-shop { margin-bottom: var(--sp-12); }
 .membership-shop-heading.section-heading { margin-top: 0; }
 .membership-packages { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-4); border-radius: var(--radius-tray); background: var(--surface); }
@@ -123,9 +139,9 @@
   text-align: left;
   transition: background-color var(--dur-fast) var(--ease);
 }
-.membership-packages .membership-package-selected { background: var(--surface-top); }
+.membership-packages .membership-package-selected { background: var(--green-soft); }
 .membership-packages .membership-package[disabled] { background: transparent; color: var(--text); opacity: 0.5; }
-.membership-packages .membership-package-selected[disabled] { background: var(--surface-top); }
+.membership-packages .membership-package-selected[disabled] { background: var(--green-soft); }
 .membership-packages .membership-package-pressed { background: var(--pressed); }
 .membership-package-radio { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1.5px solid var(--text-3); border-radius: 50%; color: transparent; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .membership-package-radio .ui-check { margin-bottom: var(--sp-2); }
@@ -170,14 +186,14 @@
 
 /* ── 兑换弹窗 ─────────────────────────────────────────── */
 .redemption-mask { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: var(--sp-24); background: var(--scrim); }
-.redemption-modal { --control: var(--surface); width: 100%; max-width: 320px; max-height: 80vh; overflow-y: auto; padding: var(--sp-24) var(--sp-20) var(--sp-12); border-radius: var(--radius-tray); background: var(--elevated); }
+.redemption-modal { --control: var(--surface-top); width: 100%; max-width: 320px; max-height: 80vh; overflow-y: auto; padding: var(--sp-24) var(--sp-20) var(--sp-12); border-radius: var(--radius-tray); background: var(--elevated); }
 .redemption-title { margin-bottom: var(--sp-16); font-size: var(--fs-headline); font-weight: 600; line-height: var(--lh-snug); }
-.redemption-input { display: block; width: 100%; height: var(--btn-height); margin-bottom: var(--sp-12); padding: 0 var(--sp-16); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font-size: var(--fs-body); }
+.redemption-input { display: block; width: 100%; height: var(--btn-height); margin-bottom: var(--sp-12); padding: 0 var(--sp-16); border-radius: var(--radius-control); background: var(--surface-top); color: var(--text); font-size: var(--fs-body); }
 .redemption-placeholder { color: var(--text-3); }
 .redemption-message { margin-top: var(--sp-12); padding: var(--sp-12); border-radius: var(--radius-control); font-size: var(--fs-sub); overflow-wrap: anywhere; }
 .redemption-message-error { background: var(--bad-soft); color: var(--bad); }
 .redemption-message-ok { background: var(--green-soft); color: var(--green-text); }
-.redemption-message-info { background: var(--surface); color: var(--text-2); }
+.redemption-message-info { background: var(--surface-top); color: var(--text-2); }
 .redemption-close.btn { margin-top: var(--sp-4); }
 
 /* ── 微信提醒 ─────────────────────────────────────────── */
@@ -220,7 +236,8 @@
 .quota-summary-copy { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-4) var(--sp-8); flex: 1 1 0; min-width: 0; }
 .quota-label { color: var(--text-2); font-size: var(--fs-sub); }
 .balance { color: var(--text); font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-tight); }
-.quota-signin.btn { flex: none; background: var(--surface-top); }
+.quota-signin.btn { flex: none; background: var(--green-soft); color: var(--green-text); }
+.quota-signin.btn.ui-control-pressed { background: var(--pressed); }
 .signin-done { display: inline-flex; flex: none; align-items: center; gap: var(--sp-8); min-height: var(--tap); color: var(--text-3); font-size: var(--fs-sub); }
 .signin-done .ui-check { margin: 0 var(--sp-2) var(--sp-2); }
 .task { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-8); min-height: 52px; padding: var(--sp-4) 0; }

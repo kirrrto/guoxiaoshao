@@ -30,7 +30,7 @@ const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || ['/App
 const browser = await playwright.chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
 const records = [], excluded = [];
 try {
-  const page = await browser.newPage({ viewport: { width: 375, height: 850 }, deviceScaleFactor: 1, colorScheme });
+  const page = await browser.newPage({ viewport: { width: 375, height: 850 }, deviceScaleFactor: 1, colorScheme, reducedMotion: 'reduce' });
   await page.route(/^https?:/, route => route.abort());
   for (const item of samples) {
     await page.goto(pathToFileURL(path.join(directory, item.file)).href);

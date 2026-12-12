@@ -48,6 +48,56 @@ test('valid saved selection opens as a compact exact-product and store summary w
   page.onUnload();
 });
 
+test('a late catalog makes the saved SKU actionable without changing an open draft or querying', async () => {
+  const laterProduct = { ...product, partNumber: 'CACHED-SKU', title: 'New storage variant' };
+  const value = { partNumber: laterProduct.partNumber, storeNumbers: ['R639', 'R577'] };
+  const { page, rt } = await opened({ value });
+  assert.equal(page.selection.product, null);
+  assert.equal(page.data.selectionCanCollapse, false);
+  page.onEditSelection();
+  const draft = { partNumber: otherProduct.partNumber, product: otherProduct, storeNumbers: ['R577'] };
+  page.onDraftChange({ detail: draft });
+  const store = { ...page.catalog.storeByNumber.R639, name: 'Renamed store' };
+  page.applyCatalog({ ...page.catalog, version: 'full-catalog',
+    productByPart: { ...page.catalog.productByPart, [laterProduct.partNumber]: laterProduct },
+    storeByNumber: { ...page.catalog.storeByNumber, R639: store } });
+  assert.equal(page.selection.product, laterProduct);
+  assert.equal(page.selection.stores[0], store);
+  assert.equal(page.data.selectionCanCollapse, true);
+  assert.equal(page.data.selectionSupportsFollow, true);
+  assert.deepEqual(copy(page.draftSelection), draft);
+  page.onCloseSelection();
+  let target;
+  page.navigateToFollow = input => { target = input; };
+  page.onFollowSelection();
+  assert.deepEqual(copy(target), { ...value, title: laterProduct.title });
+  assert.equal(rt.calls.filter(c => c.action === 'query.pickup' || c.action === 'follow.save').length, 0);
+  page.onUnload();
+});
+
+test('a single stale warning covers matching store states while keeping each observation time', async () => {
+  const value = { partNumber: product.partNumber, storeNumbers: ['R765', 'R320'] };
+  const firstTime = new Date(Date.now() - 86400000).toISOString();
+  const secondTime = new Date(Date.now() - 90000000).toISOString();
+  const cache = { ...response(value), results: [
+    { storeNumber: 'R765', status: 'available', observedAt: firstTime },
+    { storeNumber: 'R320', status: 'unavailable', observedAt: secondTime },
+  ] };
+  const { page } = await opened({ value, cache });
+  assert.equal(page.data.selectionSummary.cityLabel, '2 家门店');
+  assert.equal(page.data.selectionSummary.storeLabel, '合肥万象城、北京 · 三里屯');
+  const [first, second] = page.data.result.results;
+  assert.equal(first.city, '');
+  assert.equal(second.city, '北京');
+  assert.equal(first.sharedFreshness, true);
+  assert.notEqual(first.observedText, second.observedText);
+  assert.notEqual(first.lastKnownText, second.lastKnownText);
+  page.querySnapshot = { ...cache, results: [cache.results[0], { ...cache.results[1], observedAt: new Date().toISOString() }] };
+  page.refreshQuerySnapshot();
+  assert.equal(page.data.result.results[0].sharedFreshness, false);
+  page.onUnload();
+});
+
 test('first visit and invalid or incomplete saved selections require explicit repair before querying', async () => {
   // Unavailable-selection behavior must still be exercised when every SKU in
   // the current bundled catalog has been verified.
@@ -66,6 +116,30 @@ test('first visit and invalid or incomplete saved selections require explicit re
     assert.equal(rt.calls.filter(call => call.action === 'query.pickup').length, 0);
     page.onUnload();
   }
+});
+
+test('the store row jumps once after mounting, and changing only stores never queries or replaces the product', async () => {
+  const { page, rt } = await opened();
+  const jumps = [];
+  const sheet = { revealSection: (...args) => jumps.push(args) };
+  const picker = { getSelection: () => page.draftSelection };
+  page.selectComponent = id => id === '#query-config-sheet' ? sheet : picker;
+  page.onEditSelection({ currentTarget: { dataset: { section: 'stores' } } });
+  assert.equal(jumps.length, 0);
+  page.onDraftChange({ detail: page.selection });
+  assert.deepEqual(jumps, [[picker, '.picker-store-heading', '.picker-current-summary']]);
+  page.onDraftChange({ detail: { ...page.selection, storeNumbers: ['R639'] } });
+  assert.equal(jumps.length, 1);
+  assert.deepEqual(copy(page.selection.storeNumbers), saved().storeNumbers);
+  page.onDoneSelection();
+  assert.equal(page.data.sheetVisible, false);
+  assert.equal(page.selection.partNumber, product.partNumber);
+  assert.deepEqual(copy(page.selection.storeNumbers), ['R639']);
+  page.onEditSelection();
+  page.onDraftChange({ detail: page.selection });
+  assert.equal(jumps.length, 1, 'the product row opens at the start of the picker');
+  assert.equal(rt.calls.filter(c => c.action === 'query.pickup').length, 0);
+  page.onUnload();
 });
 
 test('explicit editing retains the draft picker value and catalog refresh never closes it', async () => {

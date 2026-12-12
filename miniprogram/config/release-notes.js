@@ -8,6 +8,16 @@
 // Keep technical details and complete acceptance records in release documents.
 const RELEASE_NOTES = [
   {
+    version: '4.1.0',
+    title: '选配与库存查看更顺手',
+    dateText: '版本记录 · 2026-12-12',
+    highlights: [
+      '首页可直接改商品或门店，打开选配更快。',
+      '小哨突出门店取货状态，其他站点的查询与关注更方便。',
+      '「我的」整合账户与签到，展开时再读取提醒记录。',
+    ],
+  },
+  {
     version: '4.0.9',
     title: '页面文案精简',
     dateText: '版本记录 · 2026-12-10',

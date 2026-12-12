@@ -30,9 +30,9 @@
   font-weight: 400;
   line-height: var(--lh-snug);
 }
-.history-date-shortcuts .history-date-chip--selected { background: var(--surface-top); color: var(--text); font-weight: 600; }
+.history-date-shortcuts .history-date-chip--selected { background: var(--surface); color: var(--text); font-weight: 600; }
 .history-date-shortcuts .history-date-chip[disabled] { background: transparent; color: var(--text-2); opacity: 0.5; }
-.history-date-shortcuts .history-date-chip--selected[disabled] { background: var(--surface-top); color: var(--text); }
+.history-date-shortcuts .history-date-chip--selected[disabled] { background: var(--surface); color: var(--text); }
 .history-config-summary { display: flex; align-items: center; gap: var(--sp-12); padding: var(--sp-12) 0; border-top: 1px solid var(--line); }
 .history-product-media { width: 56px; height: 56px; }
 .product-tile .history-product-image { width: 86%; height: 86%; }

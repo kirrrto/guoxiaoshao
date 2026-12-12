@@ -8,7 +8,7 @@ view, text, button, input, textarea, image, scroll-view, picker { box-sizing: bo
   width: 100%;
   max-width: 600px;
   margin: 0 auto;
-  padding: var(--sp-4) var(--sp-16) calc(var(--sp-32) + env(safe-area-inset-bottom));
+  padding: var(--sp-8) var(--sp-16) calc(var(--sp-32) + env(safe-area-inset-bottom));
   overflow-wrap: anywhere;
 }
 /* 原生底栏自己占位，tab 页只留呼吸空间。 */
@@ -25,9 +25,10 @@ view, text, button, input, textarea, image, scroll-view, picker { box-sizing: bo
 .page-heading {
   display: flex;
   align-items: center;
-  gap: var(--sp-12);
+  gap: var(--sp-8);
   min-height: 48px;
   margin: 0 0 var(--sp-12);
+  padding-left: var(--sp-4);
 }
 .page-title {
   flex: 1 1 auto;
@@ -37,7 +38,7 @@ view, text, button, input, textarea, image, scroll-view, picker { box-sizing: bo
   line-height: var(--lh-tight);
   word-break: keep-all;
 }
-/* 品牌标：图片自带方形底，用同比例圆角裁出图标形。 */
+/* 四周保留哨标原有留白。 */
 .page-mark { display: block; flex: none; width: 28px; height: 28px; border-radius: 22.5%; }
 .page-mark-glyph { border-radius: 0; }
 
@@ -73,7 +74,8 @@ view, text, button, input, textarea, image, scroll-view, picker { box-sizing: bo
   justify-content: space-between;
   gap: var(--sp-12);
   min-height: var(--tap);
-  margin: var(--sp-20) 0 var(--sp-4);
+  margin: var(--sp-16) 0 var(--sp-4);
+  padding-left: var(--sp-4);
 }
 .section-title { min-width: 0; font-size: var(--fs-headline); font-weight: 600; line-height: var(--lh-snug); }
 .section-label { margin: var(--sp-16) 0 var(--sp-8); color: var(--text-3); font-size: var(--fs-sub); line-height: var(--lh-snug); }

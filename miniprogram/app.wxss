@@ -3,12 +3,12 @@
 @import "styles/common.wxss";
 
 page {
-  /* 表面：白色页面，内容放在浅灰托盘里；托盘上的控件回到白色。 */
-  --bg: #FFFFFF;
-  --surface: #F5F5F3;
-  --surface-top: #FFFFFF;
+  /* 表面：浅灰纸面、白色内容区和可操作的浅灰控件。 */
+  --bg: #F3F4F2;
+  --surface: #FFFFFF;
+  --surface-top: #EFF1EE;
   --elevated: #FFFFFF;
-  --pressed: #E8E8E5;
+  --pressed: #E2E6E2;
   --control: var(--surface);
   --scrim: rgba(0, 0, 0, 0.45);
   --line: rgba(17, 20, 18, 0.08);
@@ -16,7 +16,7 @@ page {
   /* 文字：一级墨色，两级灰阶。 */
   --text: #111412;
   --text-2: #545956;
-  --text-3: #626764;
+  --text-3: #5F6561;
 
   /* 绿色只用于主操作与「有货 / 已就绪」。绿底上的文字用 --green-ink，不用白色。 */
   --green: #00C375;
@@ -30,17 +30,17 @@ page {
   --bad: #A83E3E;
   --bad-soft: #FBECEC;
 
-  /* 会员卡：全站唯一的深色物件，金色只出现在这里。 */
-  --pass: #151816;
-  --pass-fill: linear-gradient(135deg, #20241F 0%, #101311 100%);
+  /* 会员凭证随系统切换明暗，年卡使用暖金细节。 */
+  --pass: #F8F9F6;
+  --pass-fill: linear-gradient(112deg, #FFFFFF 20%, #F2F7F0 100%);
   --pass-edge: transparent;
-  --pass-text: #F4F5F3;
-  --pass-text-2: rgba(244, 245, 243, 0.66);
-  --pass-line: rgba(244, 245, 243, 0.12);
-  --pass-gold: #E9CE9A;
+  --pass-text: var(--text);
+  --pass-text-2: var(--text-2);
+  --pass-line: var(--line);
+  --pass-gold: #805D26;
 
-  /* 商品图托：与托盘上的控件同色，深色模式保留浅底以看清深色机身。 */
-  --image-tile: #FFFFFF;
+  /* 商品图托：浅色使用中性底，深色模式保留浅底以看清深色机身。 */
+  --image-tile: #F7F8F6;
   --image-blend: normal;
   --icon-filter: grayscale(1);
   --skeleton: rgba(17, 20, 18, 0.07);
@@ -68,7 +68,7 @@ page {
   --sp-40: 40px;
 
   /* 圆角：托盘、控件、小托、胶囊。 */
-  --radius-tray: 16px;
+  --radius-tray: 20px;
   --radius-control: 12px;
   --radius-tile: 10px;
   --radius-pill: 999px;
@@ -79,9 +79,9 @@ page {
   --shadow-sheet: 0 -8px 32px rgba(0, 0, 0, 0.12);
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --dur-fast: 140ms;
-  --dur: 220ms;
-  --dur-sheet: 280ms;
+  --dur-fast: 100ms;
+  --dur: 160ms;
+  --dur-sheet: 220ms;
 
   min-height: 100%;
   background-color: var(--bg);
@@ -112,6 +112,7 @@ page {
     --bad: #F29B93;
     --bad-soft: rgba(242, 155, 147, 0.14);
     --pass: #1B1F1C;
+    --pass-gold: #E9CE9A;
     --pass-fill: linear-gradient(135deg, #262B26 0%, #171A18 100%);
     --pass-edge: rgba(233, 206, 154, 0.22);
     --image-tile: #DCE1DE;

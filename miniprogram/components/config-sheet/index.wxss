@@ -2,7 +2,7 @@
 .config-sheet-root { position: fixed; inset: 0; z-index: 1000; color: var(--text); }
 .config-sheet-scrim { position: absolute; inset: 0; background: var(--scrim); }
 .config-sheet-panel {
-  --control: var(--surface);
+  --control: var(--surface-top);
   position: absolute;
   left: 0;
   right: 0;

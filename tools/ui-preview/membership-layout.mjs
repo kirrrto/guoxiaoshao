@@ -116,7 +116,7 @@ export function inspectMembershipLayout(expected = null) {
       }
     }
 
-    // The pass is the one dark object: top-level, solid fallback, never nested in a tray.
+    // The pass follows the current appearance: top-level, solid fallback, never nested in a tray.
     const passes = [...document.querySelectorAll('.member-pass')];
     const expectsPass = expected.active || expected.offer;
     if (passes.length !== (expectsPass ? 1 : 0)) errors.push(`Expected ${expectsPass ? 1 : 0} member pass, received ${passes.length}`);

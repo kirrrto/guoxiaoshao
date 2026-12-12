@@ -13,11 +13,12 @@
       <view wx:if="{{ready && followsLoaded && follows.length && !loadError}}" class="follow-list-pane">
         <view class="section-heading follow-list-heading"><text class="section-title">{{i18n.t(ui,'已保存的关注')}}</text></view>
         <view class="card follow-list">
-          <button wx:for="{{follows}}" wx:key="followId" class="follow-list-choice {{(item.followId === selectedFollowId) ? 'follow-list-choice--selected' : ''}}" hover-class="ui-control-pressed" data-id="{{item.followId}}" aria-pressed="{{item.followId === selectedFollowId}}" aria-label="{{i18n.t(ui,(item.cardTitle + (item.cardSubtitle ? '，' + item.cardSubtitle : '') + (item.storeSummary ? '，' + item.storeSummary : '') + (item.followId === selectedFollowId ? '，已选' : '')))}}" bindtap="onSelectFollow">
+          <button wx:for="{{follows}}" wx:key="followId" class="follow-list-choice {{(item.followId === selectedFollowId) ? 'follow-list-choice--selected' : ''}}" hover-class="ui-control-pressed" data-id="{{item.followId}}" aria-pressed="{{item.followId === selectedFollowId}}" aria-label="{{i18n.t(ui,(item.cardTitle + (item.cardSubtitle ? '，' + item.cardSubtitle : '') + (item.storeSummary ? '，' + item.storeSummary : '') + '，' + item.observationLabel + (item.followId === selectedFollowId ? '，已选' : '')))}}" bindtap="onSelectFollow">
             <view class="follow-choice-copy">
               <text class="follow-choice-title">{{i18n.t(ui,(item.cardTitle))}}</text>
               <text wx:if="{{item.cardSubtitle}}" class="follow-choice-meta">{{i18n.t(ui,(item.cardSubtitle))}}</text>
               <text wx:if="{{item.storeSummary}}" class="follow-choice-meta">{{i18n.t(ui,(item.storeSummary))}}</text>
+              <text class="follow-choice-stock follow-choice-stock--{{item.observationTone}}">{{i18n.t(ui,(item.observationLabel))}}</text>
             </view>
             <view wx:if="{{item.followId === selectedFollowId}}" class="ui-check" aria-hidden="true"></view>
           </button>
@@ -29,7 +30,7 @@
           <button wx:if="{{deadlineCanOpen && !deadlineCount}}" class="ui-action ui-action--plain deadline-home-action" hover-class="ui-control-pressed" disabled="{{deadlinesLoading}}" bindtap="onOpenDeadlines" aria-label="{{i18n.t(ui,'添加到期事项')}}">{{i18n.t(ui,'添加事项')}}<view class="ui-chevron" aria-hidden="true"></view></button>
           <button wx:elif="{{deadlineCanOpen}}" class="ui-action ui-action--plain deadline-home-manage" hover-class="ui-control-pressed" disabled="{{deadlinesLoading}}" bindtap="onOpenDeadlines" aria-label="{{i18n.m(ui,'管理到期事项，共 {0} 条',[deadlineCount])}}"><text wx:if="{{deadlineCount > deadlines.length}}">{{i18n.m(ui,'全部 {0} 项',[deadlineCount])}}</text><text wx:else>{{i18n.t(ui,'管理')}}</text><view class="ui-chevron" aria-hidden="true"></view></button>
         </view>
-        <view class="deadline-agenda">
+        <view wx:if="{{!deadlinesLoaded || deadlinesError || deadlineCount || !follows.length}}" class="deadline-agenda">
           <view wx:if="{{deadlinesError}}" class="deadline-home-error" aria-role="alert">
             <text>{{i18n.t(ui,deadlinesError)}}</text><button class="ui-action" hover-class="ui-control-pressed" disabled="{{deadlinesLoading}}" bindtap="onRetryDeadlines">{{i18n.t(ui,'重试')}}</button>
           </view>
@@ -77,7 +78,10 @@
 
       <block wx:else>
         <view wx:if="{{liveSync.state === 'syncing' || liveSync.state === 'offline' || liveSync.state === 'retrying'}}" class="follow-sync-bar" aria-role="status"><view class="follow-sync-copy"><text class="follow-sync-dot follow-sync-dot--{{liveSync.state}}"></text><text>{{i18n.t(ui,(liveSync.state === 'syncing' ? '正在更新页面' : liveSync.state === 'offline' ? '网络已断开' : '连接暂时中断，稍后重试'))}}</text></view><view class="follow-sync-times"><text wx:if="{{liveSync.lastReadText}}" class="follow-sync-time">{{i18n.m(ui,'{0}读取',[(liveSync.lastReadText)])}}</text><text wx:if="{{liveSync.nextReadText}}" class="follow-sync-time">{{i18n.m(ui,'下次 {0}',[(liveSync.nextReadText)])}}</text></view></view>
-        <view wx:if="{{stockOverview}}" class="follow-inventory-status follow-inventory-status--{{stockOverview.tone}}"><text class="bold">{{i18n.t(ui,(stockOverview.label))}}</text><text>{{i18n.t(ui,(stockOverview.detail))}}</text></view>
+        <view wx:if="{{stockOverview && follows.length && (follows.length > 1 || (stockOverview.tone === 'warn' && !follows[0].observationIncomplete))}}" class="follow-inventory-status follow-inventory-status--{{stockOverview.tone}}">
+          <text class="bold">{{i18n.t(ui,(stockOverview.label))}}</text>
+          <text wx:if="{{follows.length > 1}}">{{i18n.t(ui,(stockOverview.detail))}}</text>
+        </view>
         <view wx:if="{{refreshError}}" class="banner banner-warn" aria-role="alert">{{i18n.t(ui,(refreshError))}}</view>
         <view wx:if="{{activation}}" class="card activation-card" aria-live="polite">
           <view class="card-title activation-title">{{i18n.t(ui,(activation.title))}}</view>
@@ -123,14 +127,20 @@
               <button wx:if="{{otherMarketCount}}" class="ui-action" hover-class="ui-control-pressed" bindtap="openMarkets">{{i18n.t(ui,'查看其他站点的关注')}}</button>
             </view>
 
-            <!-- 关注卡：配置身份 → 状态与观测时间 → 下一步；有货时整张卡转绿。 -->
+            <!-- 关注开关与实际库存分别展示。 -->
             <view wx:for="{{follows}}" wx:key="followId" id="follow-entry-{{index}}" class="card follow ui-stagger-item {{index > 0 ? 'ui-stagger-' + (index < 5 ? index : 5) : ''}} {{(item.followId === selectedFollowId) ? 'follow--selected' : ''}} {{item.hasAvailable ? 'follow-available' : ''}}">
               <view class="follow-product">
                 <block wx:if="{{item.imageDisplayUrl}}">
                   <view wx:for="{{[item.followId + ':' + item.partNumber + (item.followId === selectedFollowId ? ':active' : '')]}}" wx:for-item="enterKey" wx:for-index="enterIdx" wx:key="*this" class="product-tile follow-image ui-product-enter"><image src="{{item.imageDisplayUrl}}" webp="{{true}}" mode="aspectFit" aria-label="{{i18n.t(ui,(item.imageAlt))}}" data-index="{{index}}" binderror="onFollowImageError" /></view>
                 </block>
                 <view wx:else class="product-tile follow-image follow-image-placeholder"><image class="ui-icon" src="/images/ui/device.png" mode="aspectFit" aria-hidden="true" /></view>
-                <view class="follow-head"><view class="follow-title"><text class="bold">{{i18n.t(ui,(item.cardTitle))}}</text></view><text wx:if="{{item.cardSubtitle}}" class="follow-variant">{{i18n.t(ui,(item.cardSubtitle))}}</text><text class="follow-status follow-status--{{item.statusCls}}"><text class="follow-status-dot"></text>{{i18n.t(ui,(item.statusLabel))}}</text></view>
+                <view class="follow-head">
+                  <view class="follow-title"><text class="bold">{{i18n.t(ui,(item.cardTitle))}}</text></view>
+                  <view class="follow-attributes">
+                    <text wx:if="{{item.cardSubtitle}}" class="follow-variant">{{i18n.t(ui,(item.cardSubtitle))}}</text>
+                    <text class="follow-status follow-status--{{item.statusCls}}">{{i18n.t(ui,(item.statusLabel))}}</text>
+                  </view>
+                </view>
               </view>
               <view wx:if="{{item.monitoringText}}" class="follow-note">{{i18n.t(ui,(item.monitoringText))}}</view>
               <view class="follow-stock-panel follow-stock-panel--{{item.observationTone}}">
