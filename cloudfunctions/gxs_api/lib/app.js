@@ -30,6 +30,10 @@ const deadline = require('./services/deadline');
 const { version: VERSION } = require('../package.json');
 const defaultClock = () => new Date();
 
+// Older clients omit this field. When supplied it must match the authenticated
+// owner before a settings write, watch save or redemption attempt can start.
+const ACCOUNT_BOUND_WRITES = new Set(['user.updateSettings', 'follow.upsert', 'member.redeemCode']);
+
 /** action → [handler, requiresUser] */
 const ACTIONS = {
   'system.ping': [async ctx => ({ version: VERSION, env: ctx.identity.env, appid: ctx.identity.appid, crossAccount: ctx.identity.crossAccount, hasUser: Boolean(ctx.identity.userKey), isAdmin: ctx.identity.isAdmin }), false],
@@ -126,6 +130,9 @@ function createHandler({ repo, fetchImpl, clock = defaultClock, log = console, a
       if (!identity.appAllowed) throw new ApiError('app_not_allowed', '该小程序未被允许访问');
       const [handler, requiresUser] = entry;
       if (requiresUser && !identity.userKey) throw new ApiError('user_required', '该操作需要小程序用户身份');
+      if (ACCOUNT_BOUND_WRITES.has(action) && payload.expectedUserKey !== undefined && payload.expectedUserKey !== identity.userKey) {
+        throw new ApiError('account_changed', '账户已变化，请刷新后重试');
+      }
       const ctx = { repo, config, identity, now, nowIso, clock, fetchImpl, log, requestId, paymentEnv, paymentProvider, notificationTestSender, notificationEnv, ownerAnnualGiftUserKey, remainingMs,
         paymentCacheAllowed: clock === defaultClock };
       const data = await handler(ctx, payload);

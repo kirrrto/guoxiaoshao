@@ -79,9 +79,24 @@ function isRetiredFollow(follow) {
 }
 
 /** The alert a WeChat message opened: when it was found and what the store shows now. */
-function presentAlert({ notification: n, latest, follow }, now = Date.now()) {
-  const current = fmt.stockObservation(latest || {}, now, { restricted: Boolean(latest && latest.restricted) });
-  const archived = Boolean(latest && latest.productRetired) || isRetiredMainlandProduct(n.partNumber, n.market);
+function presentAlert(snapshot, follows, now, refreshed = false) {
+  const { notification: n, follow } = snapshot;
+  const archived = Boolean(snapshot.latest && snapshot.latest.productRetired) || isRetiredMainlandProduct(n.partNumber, n.market);
+  // Keep the event immutable. Only its live badge can advance, using the same
+  // account's matching store observation, never an older cached follow list.
+  const row = !archived && follow && follow.followId && follows.find(item =>
+    item.followId === follow.followId && item.partNumber === n.partNumber && (!item.market || item.market === 'CN'));
+  if (row && row.latestRestricted) snapshot.latest = { restricted: true };
+  // Local repaints and pre-alert lists cannot lift an access restriction.
+  const restored = refreshed && row?.latestRestricted === false;
+  if (row && (!snapshot.latest?.restricted || restored)) {
+    const store = (row.stores || []).find(item => item.storeNumber === n.storeNumber && !item.limitPaused);
+    const previous = Date.parse(snapshot.latest && snapshot.latest.observedAt);
+    if (store && Date.parse(store.observedAt) > (Number.isFinite(previous) ? previous : -Infinity)) snapshot.latest = store;
+  }
+  const latest = snapshot.latest || {};
+  const current = fmt.stockObservation(latest, now, { restricted: latest.restricted });
+  snapshot.expiry = archived ? Infinity : fmt.pickupExpiry([{ ...latest, observationState: current.observationState }]);
   return {
     eventId: n.eventId,
     productTitle: n.productTitle,
@@ -465,9 +480,11 @@ Page(require('../../utils/language').page('follow', {
   },
 
   startObservationClock() {
-    if (this.pageRetired || !this.visible || !this.data.follows.length) return;
+    if (this.pageRetired || !this.visible) return;
     const now = this.pageNow();
-    const expiry = Math.min(...this.data.follows.map(row => fmt.pickupExpiry(row.stores)));
+    const expiry = Math.min(this.alertSnapshot ? this.alertSnapshot.expiry : Infinity,
+      ...this.data.follows.map(row => fmt.pickupExpiry(row.stores)));
+    if (!this.data.follows.length && !Number.isFinite(expiry)) return this.stopObservationClock();
     const next = Math.min(now + 30000, expiry);
     if (this.observationTimer && this.nextObservationClock <= next) return;
     this.stopObservationClock();
@@ -608,6 +625,7 @@ Page(require('../../utils/language').page('follow', {
     const current = () => !this.pageRetired && accountEpoch === (this.accountEpoch || 0)
       && epoch === this.alertReadEpoch && this.data.alert && this.data.alert.eventId === eventId;
     this.alertFeedbackWork = null;
+    this.alertSnapshot = null;
     this.setData({ alert: { eventId, loading: true }, alertBusy: false });
     if (typeof wx.pageScrollTo === 'function') wx.pageScrollTo({ scrollTop: 0, duration: 0 });
     try {
@@ -619,13 +637,17 @@ Page(require('../../utils/language').page('follow', {
         }
         const targetId = data.follow && data.follow.followId;
         const matchingTarget = targetId && (!this.data.followsLoaded || this.data.follows.some(follow => follow.followId === targetId));
-        this.setData({ alert: presentAlert(data, this.pageNow()), ...(matchingTarget ? { selectedFollowId: targetId } : {}) }, () => {
+        const snapshot = { ...data };
+        const alert = presentAlert(snapshot, this.data.follows, this.pageNow());
+        this.alertSnapshot = snapshot;
+        this.setData({ alert, ...(matchingTarget ? { selectedFollowId: targetId } : {}) }, () => {
           if (!current()) return;
           const app = getApp();
           if (!app.globalData.handledAlerts.includes(eventId)) app.globalData.handledAlerts.push(eventId);
           this.presentedAlertId = eventId;
           this.recordAlertOpen();
         });
+        this.startObservationClock();
       }
     } catch (error) {
       if (current()) this.setData({ alert: { eventId,
@@ -709,7 +731,9 @@ Page(require('../../utils/language').page('follow', {
     clearTimeout(this.alertIdentityTimer); this.alertIdentityTimer = null;
     this.alertReadEpoch = (this.alertReadEpoch || 0) + 1;
     this.presentedAlertId = null; this.alertFeedbackWork = null;
+    this.alertSnapshot = null;
     this.setData({ alert: null, alertBusy: false });
+    if (!this.data.follows.length) this.stopObservationClock();
   },
 
   onCopyAlert() {
@@ -819,6 +843,7 @@ Page(require('../../utils/language').page('follow', {
       this.presentedAlertId = null;
       this.alertOpenInFlight = null;
       this.alertFeedbackWork = null;
+      this.alertSnapshot = null;
       this.acknowledgedAlerts = new Set();
       getApp().globalData.handledAlerts = [];
       this.invalidateFollowRead();
@@ -867,13 +892,15 @@ Page(require('../../utils/language').page('follow', {
     if (this.pageRetired || this.visible === false) return false;
     if (this.followsPromise) return this.followsPromise;
     const generation = this.followReadGeneration || 0;
+    const alertAtRequest = options.force ? this.alertSnapshot : null;
     const pending = getFollows({ force: Boolean(options.force) }).then(async data => {
       if (options.beforePresent) await options.beforePresent;
-      if (this.pageRetired || this.visible === false || generation !== (this.followReadGeneration || 0)) return false;
+      if (this.pageRetired || this.visible === false || generation !== (this.followReadGeneration || 0)
+        || (options.owner && !quotaAccountMatches(options.owner))) return false;
       const now = this.pageNow();
       const incoming = data.follows.filter(f => f.status !== 'removed').map(f => presentFollow(f, this.data.boot || {}, this.catalog, this.data.collector, now));
       const follows = retainFollowOrder(incoming, this.data.follows);
-      this.setData({ follows, otherMarketCount: data.otherMarketCount || 0, selectedFollowId: selectedFollowId(follows, this.data.selectedFollowId), followsLoaded: true, limits: data.limits, loadError: null, refreshError: null, followActionError: '', followActionId: '', refreshedText: fmt.fmtTime(now) });
+      this.setData({ follows, ...this.alertStatusPatch(follows, now, alertAtRequest), otherMarketCount: data.otherMarketCount || 0, selectedFollowId: selectedFollowId(follows, this.data.selectedFollowId), followsLoaded: true, limits: data.limits, loadError: null, refreshError: null, followActionError: '', followActionId: '', refreshedText: fmt.fmtTime(now) });
       this.lastLocalPresentationAt = now;
       this.startObservationClock();
       this.refreshReadiness();
@@ -892,10 +919,21 @@ Page(require('../../utils/language').page('follow', {
     invalidateFollows();
   },
 
+  alertStatusPatch(follows, now, alertAtRequest) {
+    const patch = {};
+    const alert = this.data.alert;
+    if (!this.alertSnapshot || !alert || alert.eventId !== this.alertSnapshot.notification.eventId) return patch;
+    const next = presentAlert(this.alertSnapshot, follows, now, alertAtRequest === this.alertSnapshot);
+    for (const key of ['nowLabel', 'nowCls', 'nowText', 'agoText']) {
+      if (next[key] !== alert[key]) patch['alert.' + key] = next[key];
+    }
+    return patch;
+  },
+
   refreshFollowPresentation() {
     if (this.pageRetired) return;
     const now = this.pageNow();
-    const patch = {};
+    const patch = this.alertStatusPatch(this.data.follows, now);
     this.data.follows.forEach((row, index) => {
       const next = presentFollow(row, this.data.boot || {}, this.catalog, this.data.collector, now);
       updatePresentedFollow(patch, index, row, next);
@@ -1136,6 +1174,12 @@ Page(require('../../utils/language').page('follow', {
     if (this.pageRetired || !this.data.editing || this.data.saving) return;
     const { editor } = this.data;
     const epoch = this.editorEpoch;
+    // Another tab may already have verified a different session while this
+    // editor still shows the original account's stores.
+    const savedIdentity = this.accountSnapshot && this.accountSnapshot.identity;
+    const owner = savedIdentity && savedIdentity.userKey;
+    const current = () => accountEpoch === (this.accountEpoch || 0) && quotaAccountMatches(owner);
+    if (!current()) return toast('账户已变化，请刷新后重试');
     // A picker's change event is deferred by nextTick. Read its current state
     // at the tap so a fast save cannot submit the previous configuration.
     const picker = typeof this.selectComponent === 'function' && this.selectComponent('#follow-target-picker');
@@ -1145,23 +1189,23 @@ Page(require('../../utils/language').page('follow', {
     if (!selection.product || !selection.product.supported) return toast('此配置暂未开放监测');
     if (!Array.isArray(selection.storeNumbers) || !selection.storeNumbers.length) return toast('请至少选择一家门店');
     if (selection.storeNumbers.length > this.data.limits.maxStoresPerFollow) return toast(`当前套餐每个配置最多 ${this.data.limits.maxStoresPerFollow} 家门店，请手动移除超出的门店后保存`);
-    const payload = { followId: editor.followId, partNumber: selection.partNumber, storeNumbers: selection.storeNumbers.slice() };
-    const savedIdentity = this.accountSnapshot && this.accountSnapshot.identity;
+    const payload = { followId: editor.followId, partNumber: selection.partNumber, storeNumbers: selection.storeNumbers.slice(),
+      ...(owner ? { expectedUserKey: owner } : {}) };
     const intentAtSave = savedIdentity ? this.checkoutStore().restore(savedIdentity, this.catalog) : null;
     const toppedUp = topUpReminderCredit();
     if (picker && typeof picker.setInteractionLocked === 'function') picker.setInteractionLocked(true);
     this.setData({ saving: true, saveError: '' });
     try {
       const result = await call('follow.upsert', payload);
+      if (!current()) return;
       if (!confirmsSavedFollow(result && result.follow, payload)) throw Object.assign(new Error('保存结果尚未确认，请重试。'), { code: 'bad_response' });
       if (intentAtSave && intentAtSave.status === 'ready' && intentAtSave.context.targetSignature === targetSignature(payload)) {
         this.checkoutStore().clear(savedIdentity, intentAtSave.context.revision);
         const legacy = getApp().globalData.pendingMemberFollow;
         if (legacy && legacy.userKey === savedIdentity.userKey && targetSignature(legacy) === targetSignature(payload)) getApp().globalData.pendingMemberFollow = null;
       }
-      if (accountEpoch !== (this.accountEpoch || 0)) return;
       this.invalidateFollowRead();
-      invalidateBootstrap();
+      invalidateBootstrap(owner);
       if (this.pageRetired) return;
       const follow = presentFollow(result.follow, this.data.boot || {}, this.catalog, this.data.collector, this.pageNow());
       const follows = this.data.follows.slice();
@@ -1182,11 +1226,11 @@ Page(require('../../utils/language').page('follow', {
         refreshBootstrap().catch(() => {});
         // A failed read cannot undo the server's confirmed save or report it as
         // a failed write. Keep the acknowledged row until a later refresh.
-        try { await this.loadFollows(); }
-        catch (error) { if (!this.pageRetired) this.setData({ refreshError: '关注已保存，列表状态刷新失败，请下拉刷新。' }); }
+        try { await this.loadFollows({ owner }); }
+        catch (error) { if (!this.pageRetired && current()) this.setData({ refreshError: '关注已保存，列表状态刷新失败，请下拉刷新。' }); }
       }
     } catch (error) {
-      if (!this.pageRetired && accountEpoch === (this.accountEpoch || 0) && epoch === this.editorEpoch) {
+      if (!this.pageRetired && current() && epoch === this.editorEpoch) {
         this.setData({ saveError: error.message || '保存未完成，请重试。' });
         if (this.visible !== false) showError(error);
       }

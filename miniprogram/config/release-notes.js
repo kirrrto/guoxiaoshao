@@ -8,6 +8,15 @@
 // Keep technical details and complete acceptance records in release documents.
 const RELEASE_NOTES = [
   {
+    version: '4.1.2',
+    title: '提醒里的库存更准确',
+    dateText: '版本记录 · 2026-12-12',
+    highlights: [
+      '从微信提醒打开小哨后，门店库存会随最新检查更新，过期后不再显示可取货。',
+      '其他站点的关注配置失效时，会提示刷新站点，不再自动换成其他商品或门店。',
+    ],
+  },
+  {
     version: '4.1.1',
     title: '从品类开始选购',
     dateText: '版本记录 · 2026-12-12',

@@ -142,6 +142,7 @@ const presentMembership = membership => ({ ...membership, expired: !membership.a
   expiresText: membership.expiresAt ? fmt.fmtDateTime(membership.expiresAt) : null });
 function redemptionErrorText(error) {
   const code = error && error.code, details = error && error.details || {};
+  if (code === 'account_changed') return '账户已变化，请刷新后重试';
   if (code === 'invalid_redemption_code') return `兑换码无效，请核对后重试。${Number.isInteger(details.remainingAttempts) && details.remainingAttempts > 0 ? `还可尝试 ${details.remainingAttempts} 次。` : ''}`;
   if (code === 'redemption_rate_limited') {
     const wait = Number(details.retryAfterSeconds);
@@ -417,6 +418,15 @@ Page(require('../../utils/language').page('mine', {
 
   async loadOrders({ force = false, afterChange = false } = {}) {
     if (this.pageRetired || this.data.orderActionBusy || !this.accountStillCurrent()) return;
+    // Defer history reads only. Payment confirmation runs independently.
+    if (this.pageVisible === false) {
+      if (force) {
+        this.ordersGeneration = (this.ordersGeneration || 0) + 1;
+        this.ordersLoadedAt = 0;
+        if (this.data.ordersLoading) this.setData({ ordersLoading: false });
+      }
+      return;
+    }
     if (!force && (this.data.ordersLoading || (this.ordersLoadedAt && Date.now() - this.ordersLoadedAt < SECONDARY_CACHE_MS))) return;
     const generation = (this.ordersGeneration || 0) + 1;
     const account = this.orderAccount();
@@ -561,6 +571,10 @@ Page(require('../../utils/language').page('mine', {
   },
 
   clearAccountActivity() {
+    if (this.orderAccount()) {
+      if (this.data.redemptionOpen) this.setTabBarOverlay(false);
+      this.setData({ redemptionOpen: false, redemptionCode: '', redemptionError: null, redemptionResult: null, redeeming: false });
+    }
     invalidateFollows();
     this.paymentConsentGeneration = (this.paymentConsentGeneration || 0) + 1;
     this.cancelPaymentConfirmation?.();
@@ -592,11 +606,12 @@ Page(require('../../utils/language').page('mine', {
   // A different tab can confirm a new account and then invalidate bootstrap.
   // The known owner survives that invalidation. Never show an old snapshot
   // as a fallback while the new account is offline.
-  accountStillCurrent() {
+  accountStillCurrent({ detach = true } = {}) {
     if (this.accountDetached) return false;
     const owner = this.orderAccount();
     const current = owner && currentQuotaOwner?.();
     if (!current || current === owner) return true;
+    if (!detach) return false;
     this.accountDetached = true;
     this.accountGeneration = (this.accountGeneration || 0) + 1;
     this.refreshing = null;
@@ -1112,6 +1127,8 @@ Page(require('../../utils/language').page('mine', {
   async onRedeemCode() {
     if (this.pageRetired || this.isNativeAuthorizationBusy() || this.data.redeeming || this.data.paymentBusy || this.data.paymentChecking || this.data.paymentConfirming) return;
     if (this.data.membership?.isTester) return;
+    const account = this.orderAccount();
+    if (!account || !this.accountStillCurrent()) return;
     const code = this.data.redemptionCode.trim();
     if (!code) { this.setData({ redemptionError: '请输入兑换码。' }); return; }
     // Suspend order polling while another server-side membership change runs.
@@ -1121,10 +1138,12 @@ Page(require('../../utils/language').page('mine', {
     this.refreshing = null;
     this.ordersGeneration = (this.ordersGeneration || 0) + 1;
     this.setData({ redeeming: true, redemptionError: null, redemptionResult: null, ordersLoading: false });
+    const current = () => !this.pageRetired && generation === this.accountGeneration
+      && account === this.orderAccount() && this.accountStillCurrent();
     let confirmed = false;
     try {
-      const result = await call('member.redeemCode', { code });
-      if (this.pageRetired || generation !== this.accountGeneration) return;
+      const result = await call('member.redeemCode', { code, expectedUserKey: account });
+      if (!current()) return;
       const membership = result && result.membership;
       if (!result || result.redeemed !== true || !membership || typeof membership.active !== 'boolean' || !(Number.isFinite(Date.parse(membership.expiresAt)) || (!membership.active && membership.expiresAt === null)) || !Number.isFinite(membership.remainingMs)) throw new Error('兑换结果尚未确认');
       invalidateBootstrap(); invalidateFollows();
@@ -1138,9 +1157,9 @@ Page(require('../../utils/language').page('mine', {
       confirmed = true;
       if (!already) { confirmTap(); this.resumeMemberFollow(membership); }
     } catch (error) {
-      if (!this.pageRetired && generation === this.accountGeneration) this.setData({ redemptionError: redemptionErrorText(error) });
+      if (current()) this.setData({ redemptionError: redemptionErrorText(error) });
     } finally {
-      if (!this.pageRetired && generation === this.accountGeneration) this.setData({ redeeming: false });
+      if (current()) this.setData({ redeeming: false });
     }
     // A failed account/record refresh never undoes the server-confirmed result.
     if (confirmed) await Promise.all([this.refresh({ quiet: true, force: true, skipOrders: true }), this.loadOrders({ force: true })]);
@@ -1465,15 +1484,12 @@ Page(require('../../utils/language').page('mine', {
     const account = this.orderAccount(), accountGeneration = this.orderAccountGeneration || 0;
     const samePage = () => this.isCurrentSession(session) && account === this.orderAccount()
       && accountGeneration === (this.orderAccountGeneration || 0);
-    const current = () => {
-      const cached = getApp().globalData.bootstrap;
-      const owner = cached && cached.identity && cached.identity.userKey;
-      return samePage() && (!owner || owner === account);
-    };
-    if (!current()) return;
+    // A different tab can replace the owner and then invalidate the bootstrap.
+    const current = () => samePage() && this.accountStillCurrent({ detach: this.pageVisible !== false });
+    if (!account || !current()) return;
     this.setData({ savingSettings: true });
     try {
-      const data = await call('user.updateSettings', patch);
+      const data = await call('user.updateSettings', { ...patch, expectedUserKey: account });
       if (!current()) return;
       const settings = data.settings;
       this.setData({ settings, ...this.presentDnd(settings) });

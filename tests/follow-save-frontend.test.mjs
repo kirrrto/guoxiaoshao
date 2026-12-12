@@ -10,9 +10,9 @@ const copy = value => JSON.parse(JSON.stringify(value));
 const boot = () => ({ membership: { active: true, expiresAt: '2027-01-01T00:00:00Z' }, notifications: { enabled: false, templateIds: {} }, subscriptions: {}, collector: { state: 'running' }, limits: { maxFollows: 3, maxStoresPerFollow: 3 } });
 const selection = (partNumber = 'MFHE4CH/A', storeNumbers = ['R765']) => ({ partNumber, storeNumbers, product: seed.products.find(p => p.partNumber === partNumber), stores: [] });
 const saved = payload => ({ follow: { followId: 'user|' + payload.followId, partNumber: payload.partNumber, productTitle: payload.partNumber, status: 'active', stores: payload.storeNumbers.map(storeNumber => ({ storeNumber, status: null })) } });
-function editor(rt) {
+function editor(rt, account = boot()) {
   const page = rt.instance('pages/follow/index.js');
-  page.visible = true; page.applyBoot(boot(), { ready: true, followsLoaded: true });
+  page.visible = true; page.applyBoot(account, { ready: true, followsLoaded: true });
   page.openEditor({ followId: 'f-save-test-001', pickerValue: null, isNew: true });
   page.onEditorChange({ detail: selection() });
   return page;
@@ -176,3 +176,64 @@ test('save completion after unload invalidates caches without repainting or star
   assert.equal(rt.messages.length, 0);
   assert.deepEqual(rt.calls.map(c => c.action), ['follow.upsert']);
 });
+
+const account = userKey => ({ ...boot(), identity: { userKey } });
+
+test('a domestic save binds the account that opened the editor, never an owner from the selection', async () => {
+  const rt = runtime(async (action, payload) => action === 'follow.upsert' ? saved(payload)
+    : action === 'follow.list' ? { follows: [], limits: boot().limits } : account('alice'));
+  const page = editor(rt, account('alice'));
+  page.onEditorChange({ detail: { ...selection(), expectedUserKey: 'bob' } });
+  await page.onSave();
+  assert.equal(rt.calls.find(c => c.action === 'follow.upsert').payload.expectedUserKey, 'alice');
+  assert.ok(rt.messages.includes('已加入关注'));
+});
+
+test('a newer global account stops an old domestic editor before dispatch', async () => {
+  const rt = runtime(() => ({}));
+  const page = editor(rt, account('alice'));
+  const current = rt.app.globalData.bootstrap = account('bob');
+  await page.onSave();
+  assert.equal(rt.calls.length, 0);
+  assert.equal(page.data.saving, false);
+  assert.equal(rt.app.globalData.bootstrap, current);
+});
+
+for (const outcome of ['success', 'failure']) {
+  test('late domestic save ' + outcome + ' cannot repaint or invalidate a different globally verified account', async () => {
+    let finish;
+    const rt = runtime((action, payload) => action === 'follow.upsert'
+      ? new Promise((resolve, reject) => { finish = () => outcome === 'success' ? resolve(saved(payload)) : reject(Error('old save')); })
+      : { follows: [], limits: boot().limits });
+    const page = editor(rt, account('alice'));
+    const pending = page.onSave();
+    const current = rt.app.globalData.bootstrap = account('bob');
+    finish();
+    await pending;
+    assert.equal(rt.app.globalData.bootstrap, current);
+    assert.equal(rt.calls.length, 1);
+    assert.equal(rt.messages.length, 0);
+    assert.equal(page.data.follows.length, 0);
+    assert.equal(page.data.saving, false);
+    assert.equal(page.data.saveError, '');
+  });
+}
+
+for (const outcome of ['success', 'failure']) {
+  test('post-save list ' + outcome + ' does not overwrite another account after a switch', async () => {
+    let finish;
+    const rt = runtime((action, payload) => action === 'follow.upsert' ? saved(payload)
+      : action === 'follow.list' ? new Promise((resolve, reject) => {
+        finish = () => outcome === 'success' ? resolve({ follows: [], limits: boot().limits }) : reject(Error('old read'));
+      }) : account('alice'));
+    const page = editor(rt, account('alice'));
+    const pending = page.onSave();
+    await new Promise(setImmediate);
+    rt.app.globalData.bootstrap = account('bob');
+    page.setData({ follows: [{ followId: 'bob|watch' }], refreshError: null });
+    finish();
+    await pending;
+    assert.equal(page.data.follows[0]?.followId, 'bob|watch');
+    assert.equal(page.data.refreshError, null);
+  });
+}

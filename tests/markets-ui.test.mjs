@@ -1408,3 +1408,37 @@ test('reference-only regions cannot hide working regions or leave a blank first 
   assert.equal(empty.page.data.loading, false);
   empty.page.onUnload();
 });
+
+test('a retired regional watch cannot silently switch to a different product, store or region', async () => {
+  const { page, rt, state } = await setup();
+  page.onMarket(tap({ market: 'TW' }));
+  await page.onQuery();
+  const key = page.targetKey(), previous = page.data.receipt.time;
+  const japan = MARKETS.find(site => site.code === 'JP');
+  const watch = { market: 'JP', status: 'active', partNumber: japan.products[0].partNumber, storeNumbers: [japan.stores[0].storeNumber] };
+  state.rows = [
+    { ...watch, followId: 'product', partNumber: 'removed-part' },
+    { ...watch, followId: 'store', storeNumbers: ['removed-store'] },
+    { ...watch, followId: 'region', market: 'removed' },
+    { ...watch, followId: 'valid' },
+  ];
+  await page.loadWatches();
+  const calls = rt.calls.length;
+  let scrolls = 0;
+  rt.wx.pageScrollTo = () => { scrolls++; };
+  for (const id of ['product', 'store', 'region']) {
+    page.onSelectWatch(tap({ id }));
+    assert.equal(page.targetKey(), key, id);
+    assert.equal(page.data.receipt.time, previous);
+    assert.equal(page.data.watchFeedbackId, id);
+    assert.match(page.data.watchMessage, /已变更/);
+    assert.equal(scrolls, 0);
+    assert.equal(rt.calls.length, calls);
+  }
+  page.onSelectWatch(tap({ id: 'valid' }));
+  assert.equal(page.part, watch.partNumber);
+  assert.equal(page.store, watch.storeNumbers[0]);
+  assert.equal(page.data.watchMessage, '');
+  assert.equal(scrolls, 1);
+  page.onUnload();
+});

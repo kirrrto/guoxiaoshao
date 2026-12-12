@@ -166,7 +166,7 @@ test('retired replacement requires an explicit catalog choice and saves the orig
   assert.ok(replacement && replacement !== 'MWUG3CH/A');
   assert.equal(page.data.editorCanSave, true);
   await page.onSave();
-  assert.deepEqual(plain(rt.calls.find(call => call.action === 'follow.upsert').payload), { followId: 'retired', partNumber: replacement, storeNumbers: ['R577'] });
+  assert.deepEqual(plain(rt.calls.find(call => call.action === 'follow.upsert').payload), { followId: 'retired', partNumber: replacement, storeNumbers: ['R577'], expectedUserKey: 'consumer:ui' });
   assert.equal(page.data.follows.length, 1);
   assert.equal(page.data.follows[0].partNumber, replacement);
   assert.equal(page.data.follows[0].productRetired, false);

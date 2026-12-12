@@ -229,3 +229,16 @@ test('independent settings updates merge atomically, are isolated by account and
   assert.equal((await f.call('user.updateSettings', { notifyEnabled: true })).error.code, 'internal_error');
   assert.deepEqual((await f.repo.getUser(userKeyOf())).settings, { dnd, notifyEnabled: false });
 });
+
+test('reminder settings are bound to the originating account even when the session changes in transit', async () => {
+  const f = createFixture();
+  const owner = ok(await f.call('user.bootstrap')).identity.userKey;
+  const other = userContext('other-account');
+  const payload = { expectedUserKey: owner, notifyEnabled: false };
+  const rejected = await f.call('user.updateSettings', payload, other);
+  assert.equal(rejected.error?.code, 'account_changed');
+  assert.equal(ok(await f.call('user.bootstrap', {}, other)).settings.notifyEnabled, true);
+  const saved = ok(await f.call('user.updateSettings', payload)).settings;
+  assert.equal(saved.notifyEnabled, false);
+  assert.equal(Object.hasOwn(saved, 'expectedUserKey'), false);
+});

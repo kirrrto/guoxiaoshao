@@ -6,8 +6,11 @@ const { switchToTab } = require('../../utils/tab-bar');
 const { isNavigating } = require('../../utils/navigation');
 const { confirmTap } = require('../../utils/haptic');
 
+const { COPY } = require('./presentation');
+
 const WORDS = {
   'zh-CN': {
+    unlisted: COPY['zh-CN'].invalid,
     watch: '关注此配置', watching: '已关注', title: '我的站点关注', pause: '暂停', resume: '恢复', remove: '取消关注',
     addHere: '将此门店加入关注', addStore: '添加门店', manage: '管理', collapse: '收起', removeStore: '移除', removeWatch: '取消整条关注',
     removeStoreTitle: '移除这家门店？', edited: '关注已更新', changed: '关注已变化，请核对后再修改。',
@@ -26,6 +29,7 @@ const WORDS = {
     notice: '到货提醒', alertMissing: '这条提醒暂时无法查看。', en: '英语', zh: '简体中文', notifyLanguage: '提醒语言',
   },
   en: {
+    unlisted: COPY.en.invalid,
     watch: 'Watch configuration', watching: 'Watching', title: 'My regional watches', pause: 'Pause', resume: 'Resume', remove: 'Remove',
     addHere: 'Add this store to watch', addStore: 'Add store', manage: 'Manage', collapse: 'Collapse', removeStore: 'Remove', removeWatch: 'Remove watch',
     removeStoreTitle: 'Remove this store?', edited: 'Watch updated', changed: 'This watch changed. Check its current settings.',
@@ -195,6 +199,16 @@ const methods = {
     // the user's current store or silently change the next charged query.
     const preferred = this.market === follow.market ? this.store : this.chosenStores.get(follow.market);
     const storeNumber = follow.storeNumbers.includes(preferred) ? preferred : follow.storeNumbers[0];
+    // Saved watches outlive catalog entries. Never substitute an unrelated
+    // product or store when the user opens a saved target.
+    const site = this.sites?.find(item => item.code === follow.market);
+    if (!site || !this.optionsFor(site, this.lang).byId.has(follow.partNumber)
+      || !site.stores.some(store => store.storeNumber === storeNumber)) {
+      this.watchFeedbackId = follow.followId;
+      this.watchMessage = 'unlisted';
+      return this.paint();
+    }
+    if (this.watchMessage === 'unlisted') this.watchMessage = '';
     this.applySelection({ market: follow.market, partNumber: follow.partNumber, storeNumber });
     this.rememberMarket();
     this.paint();

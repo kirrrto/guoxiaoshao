@@ -1,4 +1,7 @@
 module.exports = {
+  '提醒里的库存更准确': 'More accurate stock in alerts',
+  '从微信提醒打开小哨后，门店库存会随最新检查更新，过期后不再显示可取货。': 'When you open a WeChat alert, the pickup status updates with the latest check. Expired results no longer show as available.',
+  '其他站点的关注配置失效时，会提示刷新站点，不再自动换成其他商品或门店。': 'If a regional watch is out of date, you’ll be asked to refresh the directory. Your selected product and store stay the same.',
   '定位有货': 'Find stock',
   '从品类开始选购': 'Start with a product category',
   '首页点商品图就能选配置和门店，部分机型可看图选颜色。': 'Tap a category to choose a model and stores. On supported models, compare finishes by image.',

@@ -178,3 +178,109 @@ test('closing an alert invalidates late detail reads without recording a present
   assert.equal(page.data.alert, null); assert.equal(rt.app.globalData.handledAlerts.includes(EVENT), false);
   assert.equal(rt.calls.filter(item => item.action === 'notify.open').length, 0);
 });
+
+test('a message stays historically true but its live pickup badge expires locally, even without a follow', async () => {
+  const detail = simpleDetail(EVENT);
+  let now = Date.parse(detail.latest.observedAt) + 119999;
+  const rt = runtime(action => action === 'notify.detail' ? detail : {});
+  rt.load('app.js');
+  const page = rt.instance('pages/follow/index.js');
+  page.visible = true;
+  page.pageNow = () => now;
+  page.applyBoot(boot(), { ready: true, followsLoaded: true });
+  await page.loadAlert(EVENT);
+  await new Promise(setImmediate);
+  assert.equal(page.data.alert.nowLabel, '可取货');
+  const originalEvent = page.data.alert.eventLabel;
+  const reads = rt.calls.length;
+  const tick = rt.timers.get(page.observationTimer);
+  assert.equal(tick?.ms, 2, 'an alert alone must arm a local expiry timer');
+  now += 2;
+  tick.fn();
+  assert.equal(page.data.alert.nowLabel, '待更新');
+  assert.notEqual(page.data.alert.nowCls, 'ok');
+  assert.equal(page.data.alert.eventLabel, originalEvent);
+  assert.equal(page.observationTimer, null);
+  assert.equal(rt.calls.length, reads);
+  page.onUnload();
+});
+
+test('a newer matching follow observation updates the message without reloading the alert or undoing feedback', async () => {
+  const detail = simpleDetail(EVENT);
+  detail.follow = { followId: 'f1', status: 'active' };
+  const now = Date.parse(detail.latest.observedAt) + 4000;
+  const rt = runtime(action => action === 'notify.detail' ? detail : {});
+  rt.load('app.js');
+  const page = rt.instance('pages/follow/index.js');
+  page.visible = true;
+  page.pageNow = () => now;
+  page.applyBoot(boot(), { ready: true, followsLoaded: true });
+  await page.loadAlert(EVENT);
+  const row = { followId: 'f1', partNumber: 'SKU', status: 'active',
+    stores: [{ storeNumber: 'R577', status: 'unavailable', observedAt: new Date(now - 1000).toISOString() }] };
+  page.setData({ follows: [row], 'alert.feedback': 'missed' });
+  page.refreshFollowPresentation();
+  assert.equal(page.data.alert.nowLabel, '暂无供应');
+  assert.equal(page.data.alert.feedback, 'missed');
+  page.setData({ 'follows[0].stores[0]': { ...row.stores[0], status: 'available', observedAt: new Date(now - 2000).toISOString() } });
+  page.refreshFollowPresentation();
+  assert.equal(page.data.alert.nowLabel, '暂无供应', 'an older result cannot bring back stock');
+  page.setData({ 'follows[0].latestRestricted': true });
+  page.refreshFollowPresentation();
+  assert.equal(page.data.alert.nowLabel, '会员权益受限');
+  assert.equal(rt.calls.filter(c => c.action === 'notify.detail').length, 1);
+  page.onCloseAlert();
+  page.refreshFollowPresentation();
+  assert.equal(page.data.alert, null);
+  page.onUnload();
+});
+
+test('follow.list can update a visible message, but a different store or a reconfigured target cannot', async () => {
+  const detail = simpleDetail(EVENT);
+  detail.follow = { followId: 'f1', status: 'active' };
+  const now = Date.parse(detail.latest.observedAt) + 10000;
+  const sample = { storeNumber: 'R577', status: 'unavailable', observedAt: new Date(now - 500).toISOString() };
+  const row = { ...detail.follow, partNumber: 'SKU', stores: [sample] };
+  let incoming = { ...row, partNumber: 'another' };
+  const rt = runtime(action => action === 'notify.detail' ? detail
+    : action === 'follow.list' ? { follows: [incoming], limits: boot().limits } : {});
+  rt.load('app.js');
+  const page = rt.instance('pages/follow/index.js');
+  page.visible = true;
+  page.pageNow = () => now;
+  page.applyBoot(boot(), { ready: true, followsLoaded: true });
+  await page.loadAlert(EVENT);
+  await page.loadFollows({ force: true });
+  assert.equal(page.data.alert.nowLabel, '可取货');
+  incoming = { ...row, stores: [{ ...sample, storeNumber: 'R100' }] };
+  await page.loadFollows({ force: true });
+  assert.equal(page.data.alert.nowLabel, '可取货');
+  incoming = row;
+  await page.loadFollows({ force: true });
+  assert.equal(page.data.alert.nowLabel, '暂无供应');
+  assert.equal(rt.calls.filter(c => c.action === 'notify.detail').length, 1);
+  page.onUnload();
+});
+
+test('restricted alert waits for a new authorized watch read even if an older list still has stock', async () => {
+  const detail = simpleDetail(EVENT);
+  detail.follow = { followId: 'f1', status: 'active' };
+  const now = Date.parse(detail.latest.observedAt) + 1000;
+  const row = { ...detail.follow, partNumber: 'SKU', latestRestricted: false,
+    stores: [{ storeNumber: 'R577', status: 'available', observedAt: detail.latest.observedAt }] };
+  detail.latest = { restricted: true };
+  const rt = runtime(action => action === 'notify.detail' ? detail
+    : action === 'follow.list' ? { follows: [row], limits: boot().limits } : {});
+  rt.load('app.js');
+  const page = rt.instance('pages/follow/index.js');
+  page.visible = true;
+  page.pageNow = () => now;
+  page.applyBoot(boot(), { ready: true, followsLoaded: true, follows: [row] });
+  await page.loadAlert(EVENT);
+  page.refreshFollowPresentation();
+  assert.equal(page.data.alert.nowLabel, '会员权益受限');
+  await page.loadFollows({ force: true });
+  assert.equal(page.data.alert.nowLabel, '可取货', 'renewal or end of launch restrictions must restore the same confirmed target');
+  assert.equal(rt.calls.filter(c => c.action === 'notify.detail').length, 1);
+  page.onUnload();
+});

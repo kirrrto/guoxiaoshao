@@ -394,3 +394,78 @@ test('operators read the seven-day alert insights as plain lines', async () => {
   assert.match(text, /发现到发出：中位 9 秒/);
   assert.match(text, /买到 1（100%）/);
 });
+
+test('an account refresh finishing off screen defers the expanded order list until the tab returns', async () => {
+  const { page, calls } = runtime('mine');
+  await page.onLoad();
+  await page.onShow();
+  await page.onToggleOrders();
+  const count = () => calls.filter(c => c.action === 'member.status').length;
+  assert.equal(count(), 1);
+  const pending = page.refresh({ quiet: true, force: true });
+  page.onHide();
+  await pending;
+  assert.equal(count(), 1, 'do not start a secondary request on a hidden tab');
+  await page.onShow();
+  assert.equal(count(), 2, 'do not lose a forced update while the old cache is still fresh');
+  await page.onShow();
+  assert.equal(count(), 2);
+  page.onUnload();
+});
+
+test('a stale account cannot submit reminder settings after another tab invalidates the new bootstrap', async () => {
+  let userKey = 'consumer:A';
+  const rt = miniRuntime(async action => action === 'user.bootstrap' ? { ...boot(), identity: { userKey } }
+    : { settings: { notifyEnabled: false } });
+  const page = rt.instance('pages/mine/index.js');
+  const store = rt.load('utils/store.js');
+  await page.onLoad();
+  userKey = 'consumer:B';
+  await store.refreshBootstrap();
+  store.invalidateBootstrap();
+  assert.equal(store.currentQuotaOwner(), userKey);
+  await page.saveSettings({ notifyEnabled: false });
+  assert.equal(rt.calls.filter(c => c.action === 'user.updateSettings').length, 0);
+  assert.equal(page.data.boot, null);
+  page.onUnload();
+});
+
+test('a late reminder save never repaints the former account or refetches over a known new owner', async () => {
+  let userKey = 'consumer:A', finish;
+  const rt = miniRuntime(async action => {
+    if (action === 'user.bootstrap') return { ...boot(), identity: { userKey } };
+    if (action === 'user.updateSettings') return new Promise(resolve => { finish = resolve; });
+    return {};
+  });
+  const page = rt.instance('pages/mine/index.js');
+  const store = rt.load('utils/store.js');
+  await page.onLoad();
+  const pending = page.saveSettings({ notifyEnabled: false });
+  userKey = 'consumer:B';
+  await store.refreshBootstrap();
+  store.invalidateBootstrap();
+  const count = rt.calls.length;
+  finish({ settings: { notifyEnabled: false } });
+  await pending;
+  assert.equal(rt.calls.length, count);
+  assert.equal(rt.calls.find(c => c.action === 'user.updateSettings').payload.expectedUserKey, 'consumer:A');
+  assert.equal(page.data.settings, null);
+  assert.equal(page.data.boot, null);
+  page.onUnload();
+});
+
+test('writes waiting for a network connection cannot cross an account change', async () => {
+  const rt = miniRuntime(undefined, { realApi: true });
+  const api = rt.load('utils/api.js');
+  let connect, dispatched = 0;
+  const ready = new Promise(resolve => { connect = resolve; });
+  rt.app.ensureCloud = () => ready;
+  rt.app.globalData.bootstrap = { identity: { userKey: 'consumer:A' } };
+  const writes = ['member.redeemCode', 'follow.upsert', 'user.updateSettings'].map(action =>
+    assert.rejects(api.call(action, { expectedUserKey: 'consumer:A' }), { code: 'account_changed' }));
+  rt.app.globalData.bootstrap = { identity: { userKey: 'consumer:B' } };
+  connect({ callFunction() { dispatched++; return { result: { ok: true, data: {} } }; } });
+  await Promise.all(writes);
+  assert.equal(dispatched, 0);
+  assert.equal(rt.timers.size, 0);
+});

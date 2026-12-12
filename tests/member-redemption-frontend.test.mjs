@@ -45,7 +45,7 @@ test('real account redemption entry trims input only at the server request', asy
   assert.equal(rt.page.data.boot.identity.userKey, 'real:user');
   assert.equal(rt.page.data.redemptionOpen, true);
   enter(rt.page, '  EXAMPLE-UNLISTED  '); await rt.page.onRedeemCode();
-  assert.deepEqual(rt.calls.find(c => c.action === 'member.redeemCode').payload, { code: 'EXAMPLE-UNLISTED' });
+  assert.deepEqual(rt.calls.find(c => c.action === 'member.redeemCode').payload, { code: 'EXAMPLE-UNLISTED', expectedUserKey: 'real:user' });
   assert.equal(rt.page.data.membership.expiresAt, active.expiresAt);
   assert.equal(rt.page.data.redemptionCode, '');
   assert.equal(rt.page.data.redemptionResult.title, '兑换成功');
@@ -232,4 +232,24 @@ test('a new membership offers to continue the configuration a free user tried to
   enter(again.page); await again.page.onRedeemCode();
   assert.equal(modals.length, before);
   assert.equal(kept.globalData.pendingMemberFollow.partNumber, 'MJYH4CH/A');
+});
+
+test('a change of account clears the typed code and prevents a delayed redemption from granting the new view', async () => {
+  const pending = deferred();
+  const app = { globalData: { bootstrap: boot() } };
+  const rt = runtime({ app, handler: () => pending.promise });
+  rt.page.onOpenRedemption();
+  enter(rt.page);
+  const work = rt.page.onRedeemCode();
+  const other = { ...boot(), identity: { userKey: 'other:user' } };
+  app.globalData.bootstrap = other;
+  rt.page.applyBoot(other);
+  assert.equal(rt.page.data.redemptionCode, '');
+  assert.equal(rt.page.data.redemptionOpen, false);
+  pending.resolve({ redeemed: true, alreadyRedeemed: false, membership: active });
+  await work;
+  assert.equal(rt.page.data.membership.active, false);
+  assert.equal(rt.page.data.redemptionResult, null);
+  assert.equal(rt.page.data.redeeming, false);
+  assert.equal(rt.bootstrapCalls.length, 0);
 });

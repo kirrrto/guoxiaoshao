@@ -97,6 +97,9 @@ async function callOnce(action, payload, attempt, retry) {
   if (retry && retry.generation !== readGeneration) throw retry.error;
   // A different tab can verify another account while shared-cloud setup is
   // pending. The server checks the same owner against the actual WX context.
+  if (['user.updateSettings', 'follow.upsert', 'member.redeemCode'].includes(action) && payload.expectedUserKey && !require('./store').quotaAccountMatches(payload.expectedUserKey)) {
+    throw new ApiError('account_changed', '账户已变化，请刷新后重试');
+  }
   if ((action === 'query.pickup' || action === 'quota.signin' || action === 'history.list' || action.startsWith('market.') || action === 'notify.detail' || action === 'notify.open') && payload.expectedUserKey
     && !require('./store').quotaAccountMatches(payload.expectedUserKey)) {
     throw new ApiError('query_account_changed', '账号已变化，请下拉刷新后再查询。');

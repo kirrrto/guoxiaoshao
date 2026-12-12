@@ -396,3 +396,27 @@ test('catalog.get serves the seeded catalog with version short-circuit', async (
   assert.equal(full.products[0].category, 'iphone');
   assert.ok(appleBody('R577', '天环广场', { 'MJYH4CH/A': 'available' }).includes('今天可取货'));
 });
+
+test('a session change cannot redirect a mainland watch to a different account', async () => {
+  const f = createFixture();
+  const other = userContext('other-account');
+  const owner = ok(await f.call('user.bootstrap')).identity.userKey;
+  const otherKey = ok(await f.call('user.bootstrap', {}, other)).identity.userKey;
+  ok(await f.call('admin.grantMembership', { userKey: otherKey, days: 30, grantId: 'test-grant-owner' }, operatorContext()));
+  const watch = { followId: 'watch-account', partNumber: 'MXXX1CH/A', storeNumbers: ['R577'], expectedUserKey: owner };
+  const attempted = await f.call('follow.upsert', watch, other);
+  assert.equal((await f.repo.listFollows(otherKey)).length, 0);
+  failWith(attempted, 'account_changed');
+  ok(await f.call('follow.upsert', { ...watch, expectedUserKey: otherKey }, other));
+  assert.equal((await f.repo.listFollows(otherKey)).length, 1);
+  assert.equal((await f.repo.listFollows(owner)).length, 0);
+});
+
+test('a mismatched redemption is rejected before consuming a code or an attempt', async () => {
+  const f = createFixture();
+  let attempts = 0;
+  f.repo.redeemMembershipCode = async () => { attempts++; throw Error('unexpected redemption'); };
+  const result = await f.call('member.redeemCode', { expectedUserKey: userKeyOf(), code: 'TEST-ONLY' }, userContext('other-account'));
+  assert.equal(attempts, 0);
+  failWith(result, 'account_changed');
+});
